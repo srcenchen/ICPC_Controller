@@ -9,7 +9,7 @@ import {
   store, PAGE_TITLE, type PageId, go, setRoom, isCloud, isCloudAll, roomName, headerStats, fleetDevices,
   initStore, toggleDark, confirmAction,
 } from "@/lib/store";
-import { matchDevice, parseIP, checkinLabel } from "@/lib/utils";
+import { matchDevice, parseIP } from "@/lib/utils";
 import DeviceDrawer from "@/components/DeviceDrawer.vue";
 import TerminalDialog from "@/components/TerminalDialog.vue";
 import ScreenDialog from "@/components/ScreenDialog.vue";
@@ -128,7 +128,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
         </div>
       </div>
       <el-scrollbar class="nav-scroll">
-        <el-menu :default-active="store.page" :collapse="collapsed" :collapse-transition="false" class="nav" @select="(id: string) => go(id as PageId)">
+        <el-menu aria-label="主导航" :default-active="store.page" :collapse="collapsed" :collapse-transition="false" class="nav" @select="(id: string) => go(id as PageId)">
           <template v-for="group in NAV" :key="group.group">
             <el-menu-item-group :title="collapsed ? '' : group.group">
               <template v-for="item in group.items" :key="item.id">
@@ -143,10 +143,10 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
       </el-scrollbar>
       <div class="aside-foot">
         <el-tooltip :content="collapsed ? '展开菜单' : '收起菜单'" placement="right">
-          <el-button text :icon="collapsed ? Expand : Fold" @click="toggleNav" />
+          <el-button text :icon="collapsed ? Expand : Fold" :aria-label="collapsed ? '展开菜单' : '收起菜单'" @click="toggleNav" />
         </el-tooltip>
         <el-tooltip content="退出登录" placement="right">
-          <el-button text :icon="Back" @click="logout" />
+          <el-button text :icon="Back" aria-label="退出登录" @click="logout" />
         </el-tooltip>
       </div>
     </el-aside>
@@ -158,6 +158,7 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
             v-if="isCloud"
             :model-value="store.roomID"
             class="room-select"
+            aria-label="选择机房"
             placeholder="全部机房"
             @change="(v: string) => setRoom(v)"
           >
@@ -167,16 +168,14 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
                 <span class="muted small">{{ room.devices.filter((d) => d.connected).length }}/{{ room.devices.length }}</span></span>
             </el-option>
           </el-select>
-          <div v-else class="scope-label">
-            <div class="scope-title">{{ PAGE_TITLE[store.page] }}</div>
-            <div class="muted small">{{ scopeLabel }}</div>
-          </div>
+          <div v-else class="scope-title">{{ scopeLabel }}</div>
         </div>
 
         <el-autocomplete
           ref="searchRef"
           v-model="searchText"
           class="global-search"
+          aria-label="搜索设备"
           :fetch-suggestions="querySearch"
           :trigger-on-focus="false"
           placeholder="搜索编号 / 姓名 / 学号 / IP"
@@ -196,7 +195,6 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
                 <span class="muted small">{{ item.num }}</span>
               </span>
               <span class="muted small">{{ item.roomLabel || item.ip }}</span>
-              <el-tag size="small" :type="item.checkin === 1 ? 'success' : 'info'" disable-transitions>{{ checkinLabel(item.checkin) }}</el-tag>
             </div>
           </template>
         </el-autocomplete>
@@ -209,12 +207,12 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
             在线 <b>{{ headerStats.online }}</b><span class="muted"> / {{ headerStats.total }}</span>
           </span>
           <el-tooltip content="切换深浅色">
-            <el-button circle text :icon="store.dark ? Sunny : Moon" @click="toggleDark" />
+            <el-button circle text :icon="store.dark ? Sunny : Moon" aria-label="切换深浅色" @click="toggleDark" />
           </el-tooltip>
         </div>
       </el-header>
 
-      <el-main class="main">
+      <el-main class="main" :data-page="store.page">
         <Suspense>
           <component :is="pages[store.page]" :key="store.page + '|' + store.roomID" />
           <template #fallback>
@@ -258,21 +256,22 @@ onBeforeUnmount(() => window.removeEventListener("keydown", onKey));
 .aside-foot { display: flex; justify-content: space-around; padding: 8px; border-top: 1px solid var(--app-border); }
 .main-col { min-width: 0; }
 .header {
-  display: flex; align-items: center; gap: 16px;
+  display: flex; align-items: center; gap: 16px; padding: 0 20px;
   background: var(--el-bg-color);
   border-bottom: 1px solid var(--app-border);
 }
-.scope { min-width: 160px; }
-.room-select { width: 220px; }
-.scope-title { font-weight: 600; font-size: 15px; line-height: 1.2; }
-.global-search { width: min(420px, 40vw); margin: 0 auto; }
-.header-right { display: flex; align-items: center; gap: 14px; font-size: 13px; }
-.live { display: inline-flex; align-items: center; gap: 6px; color: var(--el-text-color-secondary); }
+.scope { min-width: 0; flex-shrink: 0; white-space: nowrap; }
+.room-select { width: 200px; }
+.scope-title { font-weight: 600; font-size: 15px; line-height: 1.2; white-space: nowrap; }
+.global-search { flex: 1; max-width: 380px; min-width: 160px; margin: 0 auto; }
+.header-right { display: flex; align-items: center; gap: 14px; font-size: 13px; flex-shrink: 0; white-space: nowrap; }
+.live { display: inline-flex; align-items: center; gap: 6px; color: var(--el-text-color-secondary); white-space: nowrap; flex-shrink: 0; }
+.online-count { white-space: nowrap; flex-shrink: 0; }
 .online-count b { font-variant-numeric: tabular-nums; }
 .main { padding: 20px; overflow: auto; }
 .sugg { display: flex; align-items: center; gap: 8px; line-height: 1.3; padding: 4px 0; }
-@media (max-width: 900px) {
+@media (max-width: 780px) {
   .online-count, .live { display: none; }
-  .global-search { width: 100%; }
+  .global-search { max-width: none; }
 }
 </style>

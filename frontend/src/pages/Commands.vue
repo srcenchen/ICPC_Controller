@@ -159,43 +159,33 @@ onBeforeUnmount(() => off?.());
 <template>
   <div class="page">
     <div class="page-head">
-      <div>
-        <h1>{{ isCloudAll ? "跨机房命令" : "批量命令" }}</h1>
-        <p v-if="isCloudAll">每个机房只收到一条任务，包含该机房全部选中设备；离线中转恢复后自动投递。</p>
-        <p v-else>以 root 身份在选手机上执行 bash 命令，结果实时回传。<kbd>Ctrl</kbd> + <kbd>Enter</kbd> 快速执行。</p>
-      </div>
+      <h1>{{ isCloudAll ? "跨机房命令" : "批量命令" }}</h1>
     </div>
 
     <FleetTable v-if="isCloudAll" height="320px" />
 
     <div :class="isCloudAll ? 'stack' : 'workspace'">
       <el-card v-if="!isCloudAll" shadow="never" class="sticky">
-        <template #header><div class="card-title">执行目标</div></template>
-        <TargetPicker v-model:mode="mode" v-model:selected="picked" :devices="store.devices" :error="store.devicesError" height="calc(100vh - 470px)" />
+        <template #header><div class="card-title">目标</div></template>
+        <TargetPicker v-model:mode="mode" v-model:selected="picked" :devices="store.devices" :error="store.devicesError" height="calc(100vh - 380px)" />
       </el-card>
 
       <div class="stack">
         <el-card shadow="never">
           <template #header>
-            <div class="card-title">命令
-              <div class="actions muted small">
-                目标：<b>{{ isCloudAll ? store.fleet.length : targetCount }}</b> 台{{ !isCloudAll && mode === "online" ? "（全部在线）" : "" }}
-              </div>
-            </div>
+            <div class="card-title">命令</div>
           </template>
           <div v-if="presets.length" class="presets">
             <el-tooltip v-for="p in presets" :key="p.name" :content="p.desc || p.command" placement="top" :show-after="400">
               <el-button size="small" round @click="command = p.command">{{ p.name }}</el-button>
             </el-tooltip>
           </div>
-          <CodeEditor v-model="command" :rows="7" placeholder="例如：hostname && uptime" @submit="execute()" />
+          <CodeEditor v-model="command" :rows="7" placeholder="hostname && uptime" @submit="execute()" />
           <div class="row run">
-            <el-button type="primary" :icon="CaretRight" :loading="busy" @click="execute()">
-              执行{{ isCloudAll ? "（入队）" : "" }}
+            <el-button type="primary" :icon="CaretRight" :loading="busy" title="Ctrl + Enter" @click="execute()">
+              {{ isCloudAll ? `入队 · ${store.fleet.length} 台` : `执行 · ${targetCount} 台` }}
             </el-button>
-            <el-button v-if="!isCloudAll" :icon="RefreshRight" :disabled="!failedIDs.length" @click="execute(failedIDs)">重跑失败的 {{ failedIDs.length || "" }} 台</el-button>
-            <span class="spacer" />
-            <span class="muted small">命令在后台执行，关闭页面不影响</span>
+            <el-button v-if="!isCloudAll && failedIDs.length" :icon="RefreshRight" @click="execute(failedIDs)">重跑失败 · {{ failedIDs.length }}</el-button>
           </div>
         </el-card>
 

@@ -112,8 +112,8 @@ async function remove(d: Device) {
         <el-button v-if="device.checkin_status !== 1" :icon="Tickets" @click="checkinID = device.assigned_id">签到</el-button>
         <el-button v-else :icon="Tickets" @click="checkout(device)">签退</el-button>
         <span class="spacer" />
-        <el-tooltip content="刷新"><el-button :icon="Refresh" circle @click="load(device.assigned_id)" /></el-tooltip>
-        <el-tooltip content="删除设备记录"><el-button :icon="Delete" circle type="danger" plain @click="remove(device)" /></el-tooltip>
+        <el-tooltip content="刷新"><el-button :icon="Refresh" circle aria-label="刷新" @click="load(device.assigned_id)" /></el-tooltip>
+        <el-tooltip content="删除设备记录"><el-button :icon="Delete" circle type="danger" plain aria-label="删除设备记录" @click="remove(device)" /></el-tooltip>
       </div>
 
       <el-tabs v-model="tab">

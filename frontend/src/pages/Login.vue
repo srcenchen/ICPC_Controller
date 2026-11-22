@@ -27,16 +27,13 @@ async function submit() {
     <el-card class="box" shadow="always">
       <div class="head">
         <span class="logo">IC</span>
-        <div>
-          <h1>ICPC 远程集控</h1>
-          <p>管理员登录</p>
-        </div>
+        <h1>ICPC 远程集控</h1>
       </div>
       <el-form @submit.prevent="submit">
         <el-form-item :error="error">
-          <el-input v-model="password" type="password" size="large" placeholder="管理员密码" show-password autofocus :prefix-icon="Lock" />
+          <el-input v-model="password" type="password" size="large" aria-label="管理员密码" placeholder="管理员密码" show-password autofocus :prefix-icon="Lock" />
         </el-form-item>
-        <el-button type="primary" size="large" native-type="submit" :loading="busy" :disabled="!password" class="full">进入控制台</el-button>
+        <el-button type="primary" size="large" native-type="submit" :loading="busy" :disabled="!password" class="full">登录</el-button>
       </el-form>
     </el-card>
   </div>
@@ -50,6 +47,5 @@ async function submit() {
 .logo { width: 44px; height: 44px; border-radius: 11px; display: grid; place-items: center; color: #fff; font-weight: 700;
   background: linear-gradient(135deg, var(--el-color-primary), var(--el-color-primary-light-3)); }
 h1 { margin: 0; font-size: 18px; }
-p { margin: 2px 0 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .full { width: 100%; }
 </style>

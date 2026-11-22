@@ -375,54 +375,52 @@ function modeName(m?: string) {
 
 <template>
   <div class="page broadcast-page">
-    <div class="row topbar">
+    <div class="page-head">
+      <h1>广播</h1>
       <el-segmented :model-value="mode" :options="MODES" @change="(v: string) => switchMode(v as ModeId)" />
-      <el-button :icon="View" @click="openPreview">预览当前阶段</el-button>
-      <el-tag v-if="config?.pushed_state" type="success">当前推送：{{ modeName(config.pushed_state) }}</el-tag>
-      <el-tag v-if="dirty" type="warning">元素有未保存修改</el-tag>
-      <span class="spacer" />
-      <template v-if="isCloud">
-        <el-button :disabled="!store.rooms.length" @click="cloudPublish('sync')">仅同步素材</el-button>
-        <el-button type="primary" :icon="VideoPlay" :disabled="!store.rooms.length" @click="cloudPublish('start')">同步并推送</el-button>
-        <el-button :icon="RefreshRight" :disabled="!store.rooms.length" @click="cloudPublish('reset')">复位轮播</el-button>
-        <el-button type="danger" plain :icon="VideoPause" :disabled="!store.rooms.length" @click="cloudPublish('stop')">关闭广播</el-button>
-      </template>
-      <template v-else>
-        <el-button type="primary" :icon="VideoPlay" @click="localPush(true)">推送到选手机</el-button>
-        <el-button :icon="RefreshRight" @click="saveGlobalConfig({ sync_reset: mode }, '轮播已复位')">复位轮播</el-button>
-        <el-button type="danger" plain :icon="VideoPause" @click="localPush(false)">关闭广播</el-button>
-      </template>
+      <el-button :icon="View" @click="openPreview">预览</el-button>
+      <el-tag v-if="config?.pushed_state" type="success">推送中：{{ modeName(config.pushed_state) }}</el-tag>
+      <el-tag v-if="dirty" type="warning">未保存</el-tag>
+      <div class="actions">
+        <template v-if="isCloud">
+          <el-button :disabled="!store.rooms.length" @click="cloudPublish('sync')">仅同步</el-button>
+          <el-button type="primary" :icon="VideoPlay" :disabled="!store.rooms.length" @click="cloudPublish('start')">同步并推送</el-button>
+          <el-button :icon="RefreshRight" :disabled="!store.rooms.length" @click="cloudPublish('reset')">复位轮播</el-button>
+          <el-button type="danger" plain :icon="VideoPause" :disabled="!store.rooms.length" @click="cloudPublish('stop')">关闭广播</el-button>
+        </template>
+        <template v-else>
+          <el-button type="primary" :icon="VideoPlay" @click="localPush(true)">推送</el-button>
+          <el-button :icon="RefreshRight" @click="saveGlobalConfig({ sync_reset: mode }, '轮播已复位')">复位轮播</el-button>
+          <el-button type="danger" plain :icon="VideoPause" @click="localPush(false)">关闭广播</el-button>
+        </template>
+      </div>
     </div>
 
     <el-card v-if="isCloud" shadow="never" body-style="padding: 10px 14px">
       <div v-if="!store.rooms.length" class="row">
         <span class="dot" />
-        <span class="muted small">暂无已接入机房 — 可先在云端编排广播内容，待机房中转连接后再同步推送</span>
+        <span class="muted small">暂无机房</span>
         <span class="spacer" />
-        <el-button size="small" link type="primary" @click="go('rooms')">前往机房总览</el-button>
+        <el-button size="small" link type="primary" @click="go('rooms')">机房总览</el-button>
       </div>
 
       <div v-else-if="store.rooms.length === 1" class="row">
-        <span class="muted small">发布目标机房：</span>
         <span class="room-pill static">
           <span class="dot" :class="{ on: store.rooms[0].online }" />
           <span class="room-pill-name">{{ store.rooms[0].name }}</span>
           <span class="room-pill-meta">
-            {{ store.rooms[0].online ? `${roomOnlineDevices(store.rooms[0])}/${store.rooms[0].devices.length} 台在线` : "中转离线（上线后自动投递）" }}
+            {{ store.rooms[0].online ? `${roomOnlineDevices(store.rooms[0])}/${store.rooms[0].devices.length}` : "离线" }}
           </span>
         </span>
-        <span class="spacer" />
-        <span class="muted small">不会覆盖机房本地配置的局域网推送地址</span>
       </div>
 
       <div v-else class="row target-row">
-        <span class="muted small">发布范围：</span>
         <el-segmented v-model="targetScope" size="small" :options="scopeOptions" />
         <template v-if="targetScope === 'all'">
           <span class="muted small status-summary">
             <span class="dot" :class="offlineRooms.length ? 'warn' : 'on'" />
-            <template v-if="!offlineRooms.length">{{ store.rooms.length }} 个机房中转均在线</template>
-            <template v-else>{{ onlineRoomCount }}/{{ store.rooms.length }} 个中转在线（{{ offlineSummary }}，恢复后自动投递）</template>
+            <template v-if="!offlineRooms.length">{{ store.rooms.length }} 个在线</template>
+            <template v-else>{{ onlineRoomCount }}/{{ store.rooms.length }} 在线（{{ offlineSummary }}）</template>
           </span>
         </template>
         <template v-else>
@@ -441,12 +439,10 @@ function modeName(m?: string) {
               <span class="room-pill-meta">{{ r.online ? `${roomOnlineDevices(r)}/${r.devices.length}` : "离线" }}</span>
             </button>
           </div>
-          <el-button v-if="onlineRoomCount > 0 && onlineRoomCount < store.rooms.length" size="small" link type="primary" @click="selectOnlineRooms">仅选在线</el-button>
+          <el-button v-if="onlineRoomCount > 0 && onlineRoomCount < store.rooms.length" size="small" link type="primary" @click="selectOnlineRooms">选在线</el-button>
           <el-button v-if="store.rooms.length >= 3" size="small" link type="primary" @click="invertRooms">反选</el-button>
           <el-button v-if="validPickedRooms.length" size="small" link @click="pickedRooms = []">清空</el-button>
         </template>
-        <span class="spacer" />
-        <span class="muted small">不会覆盖各机房本地配置的局域网推送地址</span>
       </div>
     </el-card>
 
@@ -455,21 +451,21 @@ function modeName(m?: string) {
       <div class="stack side">
         <el-card shadow="never" body-style="padding: 12px">
           <div class="card-title" style="margin-bottom: 8px">
-            轮播页面 <el-tag size="small" type="info">{{ pages.length }}</el-tag>
+            页面 ({{ pages.length }})
             <div class="actions"><el-button size="small" type="primary" :icon="Plus" @click="createPage">新建</el-button></div>
           </div>
           <div v-for="(p, idx) in pages" :key="p.id" class="list-row" :class="{ active: p.id === pageID }" @click="(pageID = p.id), (itemID = null)">
             <span class="idx mono">{{ idx + 1 }}</span>
             <span class="grow ellipsis">{{ p.title || "未命名" }}</span>
             <span class="muted small">{{ Math.round((p.duration_ms || 10000) / 1000) }}s</span>
-            <el-button size="small" text circle :icon="ArrowUp" :disabled="idx === 0" @click.stop="movePage(idx, -1)" />
-            <el-button size="small" text circle :icon="ArrowDown" :disabled="idx === pages.length - 1" @click.stop="movePage(idx, 1)" />
+            <el-button size="small" text circle :icon="ArrowUp" aria-label="上移页面" :disabled="idx === 0" @click.stop="movePage(idx, -1)" />
+            <el-button size="small" text circle :icon="ArrowDown" aria-label="下移页面" :disabled="idx === pages.length - 1" @click.stop="movePage(idx, 1)" />
           </div>
-          <div v-if="!pages.length" class="empty-hint">点击“新建”创建第一页</div>
+          <div v-if="!pages.length" class="empty-hint">暂无页面</div>
         </el-card>
 
         <el-card v-if="currentPage" shadow="never" body-style="padding: 12px">
-          <div class="card-title" style="margin-bottom: 8px">当前页图层</div>
+          <div class="card-title" style="margin-bottom: 8px">图层</div>
           <div
             v-for="it in currentPage.items || []"
             :key="it.id"
@@ -480,39 +476,39 @@ function modeName(m?: string) {
             <el-tag size="small" type="info" effect="plain">{{ itemLabel(it.item_type) }}</el-tag>
             <span class="grow ellipsis small">{{ it.item_type === "image" ? it.content.split("/").pop() : itemText(it) }}</span>
           </div>
-          <div v-if="!currentPage.items?.length" class="empty-hint" style="padding: 14px 0">画布上方添加元素</div>
+          <div v-if="!currentPage.items?.length" class="empty-hint" style="padding: 14px 0">暂无图层</div>
         </el-card>
 
-        <el-card shadow="never" body-style="padding: 8px 12px">
+        <el-card shadow="never" body-style="padding: 4px 12px" class="cfg-card">
           <el-collapse>
-            <el-collapse-item title="全局设置（倒计时 / 字体 / 地址）" name="cfg">
+            <el-collapse-item title="全局设置" name="cfg">
               <el-form label-position="top" size="small">
-                <el-form-item label="倒计时目标时间">
+                <el-form-item label="倒计时目标">
                   <el-date-picker
                     v-model="countdownDate"
                     type="datetime"
-                    placeholder="选择比赛开始/结束时间"
+                    placeholder="选择时间"
                     style="width: 100%"
                     @change="(d: Date | null) => saveGlobalConfig({ countdown_target: d ? d.toISOString() : '' }, '倒计时已更新')"
                   />
                 </el-form-item>
-                <el-form-item v-if="!isCloud" label="本机房推送地址（选手机访问的局域网 URL）">
+                <el-form-item v-if="!isCloud" label="推送地址">
                   <div class="row nowrap" style="width: 100%">
                     <el-input v-model="baseURL" placeholder="http://192.168.1.10:8080" />
                     <el-button @click="saveGlobalConfig({ base_url: baseURL.trim() })">保存</el-button>
                   </div>
                 </el-form-item>
-                <el-form-item label="全局字体">
+                <el-form-item label="字体">
                   <el-select
                     :model-value="config?.active_font || ''"
                     style="width: 100%"
                     @change="(v: string) => saveGlobalConfig({ active_font: v }, '字体已切换')"
                   >
-                    <el-option value="" label="系统默认无衬线" />
+                    <el-option value="" label="系统默认" />
                     <el-option v-for="f in fonts" :key="f.id" :value="f.filename" :label="f.name" />
                   </el-select>
                   <div class="row" style="margin-top: 6px">
-                    <el-button :icon="Upload" @click="uploadFont">上传字体 (.ttf/.woff2)</el-button>
+                    <el-button :icon="Upload" @click="uploadFont">上传字体</el-button>
                   </div>
                   <div v-for="f in fonts" :key="f.id" class="row small" style="margin-top: 4px">
                     <span class="grow ellipsis">{{ f.name }}</span>
@@ -528,10 +524,7 @@ function modeName(m?: string) {
       <!-- Center: Toolbar + 16:9 Canvas -->
       <div class="canvas-col">
         <div class="row add-bar">
-          <span class="muted small">添加元素：</span>
           <el-button v-for="t in ITEM_TYPES" :key="t.key" size="small" :icon="Plus" :disabled="!currentPage" @click="addItem(t.key)">{{ t.label }}</el-button>
-          <span class="spacer" />
-          <span class="muted small">拖动画布元素可自动保存位置</span>
         </div>
         <div class="stage-wrap">
           <div
@@ -569,51 +562,53 @@ function modeName(m?: string) {
               <span v-if="it.id === itemID" class="handle" @pointerdown="startDrag($event, it, true)" />
             </div>
           </div>
-          <el-empty v-else description="请先在左侧新建一个页面" />
+          <el-empty v-else description="暂无页面" :image-size="64">
+            <el-button type="primary" :icon="Plus" @click="createPage">新建页面</el-button>
+          </el-empty>
         </div>
       </div>
 
       <!-- Right: Inspector -->
-      <div class="stack side">
+      <div v-if="currentPage || draft" class="stack side inspector">
         <el-card v-if="currentPage" shadow="never" body-style="padding: 12px">
           <div class="card-title" style="margin-bottom: 10px">
             页面属性
             <div class="actions">
-              <el-tooltip content="复制页面"><el-button size="small" circle :icon="CopyDocument" @click="duplicatePage(currentPage.id)" /></el-tooltip>
-              <el-tooltip content="删除页面"><el-button size="small" circle type="danger" plain :icon="Delete" @click="deletePage(currentPage.id)" /></el-tooltip>
+              <el-tooltip content="复制页面"><el-button size="small" circle :icon="CopyDocument" aria-label="复制页面" @click="duplicatePage(currentPage.id)" /></el-tooltip>
+              <el-tooltip content="删除页面"><el-button size="small" circle type="danger" plain :icon="Delete" aria-label="删除页面" @click="deletePage(currentPage.id)" /></el-tooltip>
             </div>
           </div>
-          <el-form label-width="68px" size="small">
+          <el-form label-width="64px" size="small">
             <el-form-item label="标题"><el-input v-model="pageForm.title" /></el-form-item>
-            <el-form-item label="停留秒数"><el-input-number v-model="pageForm.durationSec" :min="1" :max="3600" style="width: 100%" /></el-form-item>
-            <el-form-item label="背景颜色">
+            <el-form-item label="秒数"><el-input-number v-model="pageForm.durationSec" :min="1" :max="3600" style="width: 100%" /></el-form-item>
+            <el-form-item label="背景">
               <div class="row nowrap"><el-color-picker v-model="pageForm.bg_color" /><el-input v-model="pageForm.bg_color" class="mono" /></div>
             </el-form-item>
-            <el-form-item label="切换动画">
+            <el-form-item label="动画">
               <el-select v-model="pageForm.transition" style="width: 100%">
                 <el-option value="fade" label="淡入淡出" />
                 <el-option value="slide" label="滑动" />
                 <el-option value="none" label="无动画" />
               </el-select>
             </el-form-item>
-            <el-button type="primary" style="width: 100%" @click="savePage">保存页面属性</el-button>
+            <el-button type="primary" style="width: 100%" @click="savePage">保存页面</el-button>
           </el-form>
         </el-card>
 
         <el-card v-if="draft" shadow="never" body-style="padding: 12px">
           <div class="card-title" style="margin-bottom: 10px">
-            元素 · {{ itemLabel(draft.item_type) }}
+            {{ itemLabel(draft.item_type) }}
             <div class="actions"><el-button size="small" type="danger" text :icon="Delete" @click="deleteItem">删除</el-button></div>
           </div>
-          <el-form label-width="68px" size="small" @input="dirty = true" @change="dirty = true">
+          <el-form label-width="64px" size="small" @input="dirty = true" @change="dirty = true">
             <el-form-item v-if="draft.item_type === 'image'" label="图片">
               <el-button :icon="Upload" @click="replaceImage">更换图片</el-button>
             </el-form-item>
             <el-form-item v-else-if="draft.item_type !== 'clock'" label="内容">
               <el-input v-model="draft.content" type="textarea" :rows="3" @input="dirty = true" />
             </el-form-item>
-            <el-form-item label="字号(cqh)">
-              <el-input v-model="draft.font_size" placeholder="例如 4" @input="dirty = true" />
+            <el-form-item label="字号">
+              <el-input v-model="draft.font_size" placeholder="4" @input="dirty = true" />
             </el-form-item>
             <el-form-item label="文字颜色">
               <div class="row nowrap">
@@ -691,8 +686,19 @@ function modeName(m?: string) {
 .room-pill-meta { color: var(--el-text-color-secondary); font-weight: normal; font-variant-numeric: tabular-nums; }
 .room-pill.active .room-pill-meta { color: var(--el-color-primary); opacity: 0.85; }
 .pill-check { font-size: 12px; }
-.studio { display: grid; grid-template-columns: 250px minmax(0, 1fr) 290px; gap: 14px; align-items: start; }
-@media (max-width: 1280px) { .studio { grid-template-columns: 1fr; } }
+.studio { display: grid; grid-template-columns: 220px minmax(0, 1fr) 260px; gap: 14px; align-items: start; }
+.studio:not(:has(.inspector)) { grid-template-columns: 220px minmax(0, 1fr); }
+@media (max-width: 1180px) {
+  .studio { grid-template-columns: 210px minmax(0, 1fr); }
+  .studio .inspector { grid-column: 2; }
+}
+@media (max-width: 900px) {
+  .studio, .studio:not(:has(.inspector)) { grid-template-columns: 1fr; }
+  .studio .inspector { grid-column: 1; }
+}
+.cfg-card :deep(.el-collapse) { border: none; }
+.cfg-card :deep(.el-collapse-item__header),
+.cfg-card :deep(.el-collapse-item__wrap) { border-bottom: none; }
 .side { min-width: 0; }
 .list-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px; border-radius: 6px; cursor: pointer; font-size: 13px; }
 .list-row:hover { background: var(--el-fill-color-light); }

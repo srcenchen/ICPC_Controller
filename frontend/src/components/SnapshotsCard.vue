@@ -28,7 +28,6 @@ const active = ref<Snapshot | null>(null);
 const history = ref<Snapshot[]>([]);
 const ops = ref<SnapshotOp[]>([]);
 const scope = ref("");
-const isRelay = ref(false);
 const name = ref("");
 const showHistory = ref(false);
 const previewSnap = ref<Snapshot | null>(null);
@@ -65,7 +64,6 @@ async function load() {
   active.value = data.active;
   history.value = data.history || [];
   scope.value = data.scope;
-  isRelay.value = !!data.relay;
   ops.value = data.active ? (await api<SnapshotOp[]>(`/api/snapshots/${data.active.id}/ops`)) || [] : [];
 }
 
@@ -242,29 +240,16 @@ onBeforeUnmount(() => off?.());
     <template #header>
       <div class="card-title">
         操作快照
-        <el-tooltip
-          :content="
-            scope === 'cloud'
-              ? '云端主快照会自动同步至所有机房；各机房可在此远端序列基础上插入机房专属操作。'
-              : isRemoteBacked
-                ? '本机房正在跟随云端快照；本机房的全员操作或自定义添加将作为本地插入项按顺序执行。'
-                : '开启后，对全体设备的命令、分发等操作会进入队列；中途才开机的设备上线后会自动按顺序补执行。'
-          "
-          placement="top"
-        >
-          <el-tag v-if="scope === 'cloud'" size="small" type="primary" effect="plain">云端主队列</el-tag>
-          <el-tag v-else-if="isRemoteBacked" size="small" type="primary" effect="plain">同步自云端</el-tag>
-          <el-tag v-else size="small" type="info">{{ isRelay ? "机房队列" : "本机房队列" }}</el-tag>
-        </el-tooltip>
+        <el-tag v-if="isRemoteBacked" size="small" type="primary" effect="plain">同步自云端</el-tag>
 
         <div class="actions">
           <template v-if="active">
-            <el-tag type="success" effect="light">{{ isRemoteBacked ? `跟随云端：${active.name}` : `记录中：${active.name}` }}</el-tag>
+            <el-tag type="success" effect="light">{{ active.name }}</el-tag>
             <el-button size="small" type="primary" :icon="Plus" @click="openAddDialog(null)">
               {{ isRemoteBacked ? "插入操作" : "添加操作" }}
             </el-button>
             <el-button v-if="active.skipped_remote_count" size="small" :icon="RefreshLeft" @click="restoreRemote">
-              恢复远端跳过项 ({{ active.skipped_remote_count }})
+              恢复跳过 ({{ active.skipped_remote_count }})
             </el-button>
             <template v-if="!isRemoteBacked">
               <el-button size="small" type="warning" plain @click="end">结束</el-button>
@@ -272,38 +257,28 @@ onBeforeUnmount(() => off?.());
             </template>
           </template>
           <el-button v-if="inactiveHistory.length" size="small" text @click="showHistory = !showHistory">
-            历史快照 ({{ inactiveHistory.length }})
+            历史 ({{ inactiveHistory.length }})
           </el-button>
         </div>
       </div>
     </template>
 
     <div v-if="!active" class="row">
-      <el-input v-model="name" placeholder="快照名称，例如：2026 校赛" style="max-width: 280px" @keyup.enter="start" />
+      <el-input v-model="name" aria-label="快照名称" placeholder="快照名称，如 2026 校赛" style="max-width: 280px" @keyup.enter="start" />
       <el-button type="primary" :disabled="!name.trim()" @click="start">开始记录</el-button>
-      <span class="muted small">
-        {{
-          scope === "cloud"
-            ? "开启后自动下发至各机房作为远端基准，各机房可在任意步骤前后插入本地操作"
-            : isRelay
-              ? "云端开启快照后会自动同步至此；也可在此单独开启本机房快照"
-              : "用于让晚开机的设备按顺序自动补上之前的全员操作"
-        }}
-      </span>
     </div>
 
     <template v-else>
       <div class="row meta-bar">
         <span class="muted small">
-          开始于 {{ formatTime(active.created_at) }} · 共 {{ ops.length }} 步
-          <template v-if="hasRemoteOps">（远端 {{ remoteCount }} · 本机房插入 {{ localCount }}）</template>
+          {{ formatTime(active.created_at) }} · {{ ops.length }} 步
+          <template v-if="hasRemoteOps">（远端 {{ remoteCount }} · 本机房 {{ localCount }}）</template>
         </span>
-        <el-button v-if="ops.length" size="small" link type="primary" @click="openAddDialog(0)">在最前插入</el-button>
         <span class="spacer" />
-        <span v-if="isRemoteBacked" class="muted small">本机房的全员操作会自动追加，也可在任意远端步骤后插入并调整位置</span>
+        <el-button v-if="ops.length" size="small" link type="primary" @click="openAddDialog(0)">在最前插入</el-button>
       </div>
 
-      <el-table :data="ops" row-key="id" size="small" max-height="320" empty-text="队列为空，可执行全员操作或点击右上角“添加/插入操作”">
+      <el-table :data="ops" row-key="id" size="small" max-height="320" empty-text="暂无操作">
         <el-table-column label="#" width="52">
           <template #default="{ $index }"><span class="mono muted">{{ $index + 1 }}</span></template>
         </el-table-column>
@@ -334,14 +309,14 @@ onBeforeUnmount(() => off?.());
         <el-table-column label="操作" width="186" align="right">
           <template #default="{ row, $index }">
             <div class="op-actions">
-              <el-tooltip :content="isRemoteBacked && row.source === 'remote' ? '远端步骤顺序由云端统一维护；请移动本机房插入的步骤' : '上移'" placement="top">
+              <el-tooltip :content="isRemoteBacked && row.source === 'remote' ? '远端步骤顺序由云端维护' : '上移'" placement="top">
                 <span>
-                  <el-button size="small" text circle :icon="ArrowUp" :disabled="!canMove(row, $index, -1)" @click="moveOp($index, -1)" />
+                  <el-button size="small" text circle :icon="ArrowUp" aria-label="上移" :disabled="!canMove(row, $index, -1)" @click="moveOp($index, -1)" />
                 </span>
               </el-tooltip>
-              <el-tooltip :content="isRemoteBacked && row.source === 'remote' ? '远端步骤顺序由云端统一维护；请移动本机房插入的步骤' : '下移'" placement="top">
+              <el-tooltip :content="isRemoteBacked && row.source === 'remote' ? '远端步骤顺序由云端维护' : '下移'" placement="top">
                 <span>
-                  <el-button size="small" text circle :icon="ArrowDown" :disabled="!canMove(row, $index, 1)" @click="moveOp($index, 1)" />
+                  <el-button size="small" text circle :icon="ArrowDown" aria-label="下移" :disabled="!canMove(row, $index, 1)" @click="moveOp($index, 1)" />
                 </span>
               </el-tooltip>
               <el-button link type="primary" size="small" @click="openAddDialog(row.id)">插入</el-button>
@@ -400,42 +375,37 @@ onBeforeUnmount(() => off?.());
 
         <template v-if="addForm.tab === 'command'">
           <div v-if="presets.length" class="preset-row">
-            <span class="muted small">快捷预设：</span>
             <el-button v-for="p in presets" :key="p.name" size="small" round @click="addForm.command = p.command">{{ p.name }}</el-button>
           </div>
-          <el-form-item label="Shell 命令（root 执行）">
-            <CodeEditor v-model="addForm.command" :rows="5" placeholder="例如：apt-get update && echo ready" />
+          <el-form-item label="Shell 命令">
+            <CodeEditor v-model="addForm.command" :rows="5" placeholder="apt-get update && echo ready" />
           </el-form-item>
         </template>
 
         <template v-else-if="addForm.tab === 'distribute'">
-          <el-form-item label="选择文件（来自文件库）">
-            <el-select v-model="addForm.files" multiple placeholder="选择已上传到文件库的文件" style="width: 100%">
+          <el-form-item label="文件">
+            <el-select v-model="addForm.files" multiple placeholder="选择文件" style="width: 100%">
               <el-option v-for="f in distFiles" :key="f.name" :value="f.name" :label="`${f.name} (${formatBytes(f.size)})`" />
             </el-select>
             <div v-if="!distFiles.length" class="muted small" style="margin-top: 4px">
-              当前文件库为空，请先前往 <el-button link type="primary" size="small" @click="(addVisible = false), go('distribute')">文件分发</el-button> 上传文件。
+              <el-button link type="primary" size="small" @click="(addVisible = false), go('distribute')">前往文件分发上传</el-button>
             </div>
           </el-form-item>
-          <el-form-item label="选手机保存目录">
+          <el-form-item label="保存目录">
             <el-input v-model="addForm.saveDir" class="mono" placeholder="/home/cwxu/桌面" />
           </el-form-item>
-          <el-form-item label="文件到达后执行命令（可选）">
-            <el-input v-model="addForm.postCmd" class="mono" placeholder="例如：chown -R cwxu:cwxu /home/cwxu/桌面" />
+          <el-form-item label="后置命令">
+            <el-input v-model="addForm.postCmd" class="mono" placeholder="chown -R cwxu:cwxu /home/cwxu/桌面" />
           </el-form-item>
         </template>
 
         <template v-else-if="addForm.tab === 'network'">
-          <el-form-item label="网络管控动作">
+          <el-form-item label="网络管控">
             <el-radio-group v-model="addForm.netAction">
-              <el-radio-button value="network_apply">启用当前白名单规则</el-radio-button>
-              <el-radio-button value="network_remove">解除网络限制</el-radio-button>
+              <el-radio-button value="network_apply">启用白名单</el-radio-button>
+              <el-radio-button value="network_remove">解除限制</el-radio-button>
             </el-radio-group>
           </el-form-item>
-        </template>
-
-        <template v-else-if="addForm.tab === 'wol'">
-          <el-alert type="info" :closable="false" show-icon title="将通过局域网发送 Wake-on-LAN 魔术包唤醒已登记 MAC 地址的选手机。" style="margin-bottom: 14px" />
         </template>
 
         <template v-else-if="addForm.tab === 'schedule'">
@@ -448,24 +418,24 @@ onBeforeUnmount(() => off?.());
             <el-date-picker
               v-model="addForm.schedWhen"
               type="datetime"
-              placeholder="选择执行时间"
+              placeholder="执行时间"
               format="YYYY-MM-DD HH:mm"
               style="flex: 1; min-width: 200px"
             />
           </div>
-          <el-form-item label="计划备注（可选）">
-            <el-input v-model="addForm.schedNote" placeholder="例如：比赛结束后统一关机" />
+          <el-form-item label="备注">
+            <el-input v-model="addForm.schedNote" placeholder="备注" />
           </el-form-item>
         </template>
 
-        <el-form-item label="自定义说明摘要（可选）">
-          <el-input v-model="addForm.summary" placeholder="留空则根据操作内容自动生成" maxlength="100" />
+        <el-form-item label="摘要">
+          <el-input v-model="addForm.summary" placeholder="留空自动生成" maxlength="100" />
         </el-form-item>
 
         <el-form-item label="生效范围">
           <el-radio-group v-model="addForm.skipOnline">
-            <el-radio :value="false">立即对当前在线{{ scope === "cloud" ? "机房与设备" : "设备" }}执行，并记录给后续上线目标</el-radio>
-            <el-radio :value="true">仅对后续新上线设备生效（跳过当前在线）</el-radio>
+            <el-radio :value="false">立即执行并记录</el-radio>
+            <el-radio :value="true">仅后续上线设备</el-radio>
           </el-radio-group>
         </el-form-item>
       </el-form>

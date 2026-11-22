@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from "vue";
 import { Plus, Delete, CopyDocument, Download, Key, Upload } from "@element-plus/icons-vue";
 import { api, apiPath } from "@/lib/api";
-import { store, isCloud, run, toast, confirmAction, toastError } from "@/lib/store";
+import { store, isCloud, go, run, toast, confirmAction, toastError } from "@/lib/store";
 import type { Deployment, Preset, Settings } from "@/lib/types";
 
 const tab = ref(store.roomID ? "presets" : "deploy");
@@ -39,6 +39,7 @@ const maint = ref<Settings["maintenance"]>({
 const pwd = ref({ oldPassword: "", newPassword: "", confirm: "" });
 
 const installCmd = computed(() => `curl -fsSL ${location.origin}/install.sh | sudo bash`);
+const restoreCmd = "./server --db icpc.db --restore backup.zip";
 
 async function load() {
   loading.value = true;
@@ -118,11 +119,7 @@ async function changePassword() {
 <template>
   <div v-loading="loading" class="page settings-page">
     <div class="page-head">
-      <div>
-        <h1>设置</h1>
-        <p v-if="store.roomID">正在查看机房专属配置时，“预设命令”与“签到文案”作用于当前选中机房；部署、备份与管理员密码属于当前服务端。</p>
-        <p v-else>管理部署模式、选手机接入、预设命令、签到文案、数据备份与管理员密码。</p>
-      </div>
+      <h1>设置</h1>
     </div>
 
     <el-tabs v-model="tab" type="border-card" class="tabs">
@@ -131,62 +128,62 @@ async function changePassword() {
         <div class="section-grid">
           <el-card shadow="never">
             <template #header>
-              <div class="card-title">部署模式与机房身份 <span v-if="deploy.node_id" class="muted small mono">UUID: {{ deploy.node_id }}</span></div>
+              <div class="card-title">部署模式 <span v-if="deploy.node_id" class="muted small mono">{{ deploy.node_id }}</span></div>
             </template>
-            <el-form label-width="120px">
+            <el-form label-width="110px">
               <el-form-item label="运行模式">
                 <el-radio-group v-model="deploy.mode">
-                  <el-radio-button value="standalone">单机模式</el-radio-button>
-                  <el-radio-button value="relay">并机 · 机房中转</el-radio-button>
-                  <el-radio-button value="cloud">云端汇总</el-radio-button>
+                  <el-radio-button value="standalone">单机</el-radio-button>
+                  <el-radio-button value="relay">机房中转</el-radio-button>
+                  <el-radio-button value="cloud">云端</el-radio-button>
                 </el-radio-group>
               </el-form-item>
               <el-form-item v-if="deploy.mode !== 'cloud'" label="机房名称">
-                <el-input v-model="deploy.room_name" placeholder="例如 A301 机房" />
+                <el-input v-model="deploy.room_name" placeholder="A301" />
               </el-form-item>
-              <el-form-item v-if="deploy.mode === 'relay'" label="云端根地址">
-                <el-input v-model="deploy.cloud_url" placeholder="https://control.example.com（不带末尾斜杠或子路径）" />
+              <el-form-item v-if="deploy.mode === 'relay'" label="云端地址">
+                <el-input v-model="deploy.cloud_url" placeholder="https://control.example.com" />
               </el-form-item>
               <el-form-item v-if="deploy.mode !== 'standalone'" label="连接密钥">
                 <div class="row nowrap" style="width: 100%">
-                  <el-input v-model="deploy.token" class="mono" placeholder="至少 32 字符随机密钥" show-password />
+                  <el-input v-model="deploy.token" class="mono" placeholder="至少 32 字符" show-password />
                   <el-button :icon="Key" @click="genToken">生成</el-button>
                   <el-button :icon="CopyDocument" :disabled="!deploy.token" @click="copyText(deploy.token || '', '密钥已复制')">复制</el-button>
                 </div>
               </el-form-item>
-              <el-form-item v-if="deploy.mode !== 'cloud'" label="新设备起始编号">
+              <el-form-item v-if="deploy.mode !== 'cloud'" label="起始编号">
                 <el-input-number v-model="deploy.device_id_start" :min="1" :max="99999" />
-                <span class="muted small" style="margin-left: 10px">仅对新注册设备生效，已有设备不重排</span>
               </el-form-item>
-              <el-form-item v-if="deploy.mode !== 'cloud'" label="中转局域网 IP">
-                <el-input v-model="deploy.advertise_ip" placeholder="多网卡时建议填写选手机可访问的局域网 IP，可留空" />
+              <el-form-item v-if="deploy.mode !== 'cloud'" label="中转 IP">
+                <el-input v-model="deploy.advertise_ip" placeholder="留空自动探测" />
               </el-form-item>
-              <el-form-item v-if="deploy.mode !== 'standalone'" label="HTTP 选项">
-                <el-checkbox v-model="deploy.allow_insecure">仅在可信内网测试时允许非 HTTPS 连接</el-checkbox>
+              <el-form-item v-if="deploy.mode !== 'standalone'" label="协议">
+                <el-checkbox v-model="deploy.allow_insecure">允许 HTTP</el-checkbox>
               </el-form-item>
               <el-form-item>
-                <el-button type="primary" @click="saveDeploy">保存并应用部署模式</el-button>
+                <el-button type="primary" @click="saveDeploy">保存并应用</el-button>
               </el-form-item>
             </el-form>
           </el-card>
 
           <div class="stack">
             <el-card shadow="never">
-              <template #header><div class="card-title">选手机主机名前缀</div></template>
-              <p class="muted small" style="margin-top: 0">新选手机注册后自动重命名为 <b class="mono">{{ hostnamePrefix || "cwxu-icpc" }}-1</b>、<b class="mono">{{ hostnamePrefix || "cwxu-icpc" }}-2</b>…</p>
+              <template #header><div class="card-title">主机名前缀</div></template>
               <div class="row nowrap">
-                <el-input v-model="hostnamePrefix" class="mono" placeholder="cwxu-icpc" />
+                <el-input v-model="hostnamePrefix" class="mono" aria-label="主机名前缀" placeholder="cwxu-icpc">
+                  <template #append>-1</template>
+                </el-input>
                 <el-button type="primary" @click="savePrefix">保存</el-button>
               </div>
             </el-card>
 
             <el-card v-if="!isCloud" shadow="never">
-              <template #header><div class="card-title">选手机一键安装脚本</div></template>
-              <p class="muted small" style="margin-top: 0">在选手机（Ubuntu/Debian/Arch 等 root 终端）执行以下命令即可安装并开机自启：</p>
-              <div class="row nowrap">
-                <el-input :model-value="installCmd" readonly class="mono" />
-                <el-button :icon="CopyDocument" @click="copyText(installCmd, '安装命令已复制')">复制</el-button>
-              </div>
+              <template #header>
+                <div class="card-title">选手机安装命令
+                  <div class="actions"><el-button size="small" :icon="CopyDocument" @click="copyText(installCmd, '安装命令已复制')">复制</el-button></div>
+                </div>
+              </template>
+              <code class="cmd-box mono">{{ installCmd }}</code>
             </el-card>
           </div>
         </div>
@@ -195,74 +192,72 @@ async function changePassword() {
       <!-- Tab 2: Presets -->
       <el-tab-pane label="预设命令" name="presets">
         <div class="row" style="margin-bottom: 12px">
-          <span class="muted small">预设命令会显示在“批量命令”页顶部，点击即可一键填入。</span>
           <span class="spacer" />
-          <el-button :icon="Plus" @click="presets.push({ name: '', desc: '', command: '', color: 'primary' })">添加预设</el-button>
-          <el-button type="primary" @click="savePresets">保存全部预设</el-button>
+          <el-button :icon="Plus" @click="presets.push({ name: '', desc: '', command: '', color: 'primary' })">添加</el-button>
+          <el-button type="primary" @click="savePresets">保存</el-button>
         </div>
         <el-table :data="presets" size="small" border empty-text="暂无预设命令">
-          <el-table-column label="按钮名称" width="180">
-            <template #default="{ row }"><el-input v-model="row.name" placeholder="如：清理选手目录" /></template>
+          <el-table-column label="名称" width="180">
+            <template #default="{ row }"><el-input v-model="row.name" placeholder="名称" /></template>
           </el-table-column>
-          <el-table-column label="备注说明" width="220">
-            <template #default="{ row }"><el-input v-model="row.desc" placeholder="鼠标悬停时显示（可选）" /></template>
+          <el-table-column label="备注" width="220">
+            <template #default="{ row }"><el-input v-model="row.desc" placeholder="备注" /></template>
           </el-table-column>
           <el-table-column label="Shell 命令" min-width="280">
-            <template #default="{ row }"><el-input v-model="row.command" class="mono" placeholder="例如：hostname && uptime" /></template>
+            <template #default="{ row }"><el-input v-model="row.command" class="mono" placeholder="hostname && uptime" /></template>
           </el-table-column>
           <el-table-column width="64" align="center">
-            <template #default="{ $index }"><el-button link type="danger" :icon="Delete" @click="presets.splice($index, 1)" /></template>
+            <template #default="{ $index }"><el-button link type="danger" :icon="Delete" aria-label="删除预设" @click="presets.splice($index, 1)" /></template>
           </el-table-column>
         </el-table>
       </el-tab-pane>
 
       <!-- Tab 3: Checkin Config -->
       <el-tab-pane label="签到页文案" name="checkin">
-        <el-form label-width="140px" style="max-width: 720px">
+        <el-form label-width="110px" style="max-width: 680px">
           <el-form-item label="欢迎语">
-            <el-input v-model="checkin.welcome_text" type="textarea" :rows="2" placeholder="选手机本机签到页顶部欢迎文案" />
+            <el-input v-model="checkin.welcome_text" type="textarea" :rows="2" />
           </el-form-item>
-          <el-form-item label="赛场须知 / 警告">
-            <el-input v-model="checkin.warning_text" type="textarea" :rows="2" placeholder="比赛纪律提醒文案" />
+          <el-form-item label="赛场须知">
+            <el-input v-model="checkin.warning_text" type="textarea" :rows="2" />
           </el-form-item>
-          <el-form-item label="签到成功提示">
-            <el-input v-model="checkin.post_checkin_msg" placeholder="例如：签到成功，祝比赛顺利！" />
+          <el-form-item label="签到提示">
+            <el-input v-model="checkin.post_checkin_msg" />
           </el-form-item>
-          <el-form-item label="签退后自动执行">
-            <el-input v-model="checkin.post_checkout_cmd" class="mono" placeholder="选手机签退时自动运行的命令（可留空）" />
+          <el-form-item label="签退命令">
+            <el-input v-model="checkin.post_checkout_cmd" class="mono" />
           </el-form-item>
-          <el-form-item label="签退成功提示">
-            <el-input v-model="checkin.post_checkout_msg" type="textarea" :rows="2" placeholder="签退后显示的提示语" />
+          <el-form-item label="签退提示">
+            <el-input v-model="checkin.post_checkout_msg" type="textarea" :rows="2" />
           </el-form-item>
           <el-form-item>
-            <el-button type="primary" @click="saveCheckin">保存签到配置并下发</el-button>
+            <el-button type="primary" @click="saveCheckin">保存并下发</el-button>
           </el-form-item>
         </el-form>
       </el-tab-pane>
 
       <!-- Tab 4: Maintenance & Client Update -->
-      <el-tab-pane label="告警与客户端更新" name="maint">
+      <el-tab-pane label="告警与更新" name="maint">
         <div class="section-grid">
           <el-card shadow="never">
-            <template #header><div class="card-title">日志保留与硬件告警阈值</div></template>
+            <template #header><div class="card-title">日志保留与告警阈值</div></template>
             <el-form label-width="140px">
               <el-form-item label="命令日志保留天数"><el-input-number v-model="maint.cmd_retention_days" :min="1" :max="3650" /></el-form-item>
               <el-form-item label="命令日志条数上限"><el-input-number v-model="maint.cmd_retention_max" :min="100" :max="1000000" :step="500" /></el-form-item>
-              <el-form-item label="上下线事件保留天数"><el-input-number v-model="maint.event_retention_day" :min="1" :max="3650" /></el-form-item>
-              <el-form-item label="磁盘占用告警 (%)"><el-input-number v-model="maint.disk_alert_pct" :min="50" :max="100" /></el-form-item>
-              <el-form-item label="内存占用告警 (%)"><el-input-number v-model="maint.mem_alert_pct" :min="50" :max="100" /></el-form-item>
+              <el-form-item label="事件保留天数"><el-input-number v-model="maint.event_retention_day" :min="1" :max="3650" /></el-form-item>
+              <el-form-item label="磁盘告警 (%)"><el-input-number v-model="maint.disk_alert_pct" :min="50" :max="100" /></el-form-item>
+              <el-form-item label="内存告警 (%)"><el-input-number v-model="maint.mem_alert_pct" :min="50" :max="100" /></el-form-item>
               <el-form-item label="CPU 温度告警 (°C)"><el-input-number v-model="maint.temp_alert_c" :min="40" :max="120" /></el-form-item>
-              <el-form-item><el-button type="primary" @click="saveMaint">保存配置</el-button></el-form-item>
+              <el-form-item><el-button type="primary" @click="saveMaint">保存</el-button></el-form-item>
             </el-form>
           </el-card>
 
           <el-card shadow="never">
-            <template #header><div class="card-title">选手机客户端在线自更新</div></template>
-            <p class="muted small" style="margin-top: 0">
-              1. 先前往“文件分发”页上传名为 <code class="mono">icpc-client</code> 的 Linux 客户端二进制文件；<br />
-              2. 点击下方按钮，所有在线选手机会下载校验新版本并自动重启服务。
-            </p>
-            <el-button type="warning" :icon="Upload" @click="pushClientUpdate">向在线选手机推送自更新</el-button>
+            <template #header><div class="card-title">选手机客户端更新</div></template>
+            <div class="row">
+              <el-button @click="go('distribute')">上传 icpc-client</el-button>
+              <el-button type="warning" :icon="Upload" @click="pushClientUpdate">推送自更新</el-button>
+            </div>
           </el-card>
         </div>
       </el-tab-pane>
@@ -271,33 +266,34 @@ async function changePassword() {
       <el-tab-pane label="备份与密码" name="security">
         <div class="section-grid">
           <el-card shadow="never">
-            <template #header><div class="card-title">数据导出与一致性备份</div></template>
-            <p class="muted small" style="margin-top: 0">
-              备份 ZIP 使用 SQLite <code class="mono">VACUUM INTO</code> 快照，包含凭据与学生签到信息，请妥善保管。<br />
-              停机恢复命令：<code class="mono">./server --db icpc.db --restore backup.zip</code>
-            </p>
+            <template #header><div class="card-title">备份与导出</div></template>
             <div class="row" style="gap: 10px">
-              <el-button type="primary" tag="a" :href="'/api/data/backup'" :icon="Download">下载配置与数据 ZIP</el-button>
-              <el-button tag="a" :href="'/api/data/backup?uploads=true'" :icon="Download">完整备份 ZIP（含分发文件）</el-button>
+              <el-button type="primary" tag="a" :href="'/api/data/backup'" :icon="Download">配置与数据 ZIP</el-button>
+              <el-button tag="a" :href="'/api/data/backup?uploads=true'" :icon="Download">完整备份 ZIP</el-button>
             </div>
             <el-divider />
             <div class="row" style="gap: 10px">
-              <el-button tag="a" :href="apiPath('/api/devices/export')" :icon="Download">导出设备 Excel</el-button>
-              <el-button tag="a" :href="apiPath('/api/checkin/export')" :icon="Download">导出签到 Excel</el-button>
-              <el-button tag="a" :href="'/api/data/export'" :icon="Download">导出脱敏业务 JSON</el-button>
+              <el-button tag="a" :href="apiPath('/api/devices/export')" :icon="Download">设备 Excel</el-button>
+              <el-button tag="a" :href="apiPath('/api/checkin/export')" :icon="Download">签到 Excel</el-button>
+              <el-button tag="a" :href="'/api/data/export'" :icon="Download">业务 JSON</el-button>
+            </div>
+            <el-divider />
+            <div class="row nowrap">
+              <code class="cmd-box mono grow">{{ restoreCmd }}</code>
+              <el-button :icon="CopyDocument" @click="copyText(restoreCmd, '恢复命令已复制')">复制</el-button>
             </div>
           </el-card>
 
           <el-card shadow="never">
-            <template #header><div class="card-title">修改管理员密码</div></template>
-            <el-form label-width="100px" @submit.prevent="changePassword">
+            <template #header><div class="card-title">管理员密码</div></template>
+            <el-form label-width="90px" @submit.prevent="changePassword">
               <el-form-item label="当前密码">
                 <el-input v-model="pwd.oldPassword" type="password" show-password autocomplete="current-password" />
               </el-form-item>
               <el-form-item label="新密码">
                 <el-input v-model="pwd.newPassword" type="password" show-password autocomplete="new-password" />
               </el-form-item>
-              <el-form-item label="确认新密码">
+              <el-form-item label="确认密码">
                 <el-input v-model="pwd.confirm" type="password" show-password autocomplete="new-password" @keyup.enter="changePassword" />
               </el-form-item>
               <el-form-item>
@@ -313,5 +309,7 @@ async function changePassword() {
 
 <style scoped>
 .tabs { border-radius: 10px; overflow: hidden; }
-.section-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(380px, 1fr)); gap: 16px; align-items: start; }
+.section-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .section-grid { grid-template-columns: 1fr; } }
+.cmd-box { display: block; padding: 8px 10px; border-radius: 6px; background: var(--el-fill-color-light); border: 1px solid var(--app-border); font-size: 12px; line-height: 1.5; word-break: break-all; user-select: all; }
 </style>

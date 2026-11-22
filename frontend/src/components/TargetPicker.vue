@@ -75,11 +75,10 @@ function applyRange() {
         { label: `指定设备 · ${selected.length}`, value: 'picked' },
       ]"
     />
-    <p v-if="mode === 'online'" class="hint">发送时所有在线设备都会执行。勾选下方设备可改为只对指定设备执行。</p>
 
-    <el-input v-model="query" :prefix-icon="Search" placeholder="搜索编号 / 姓名 / 学号 / IP" clearable />
+    <el-input v-model="query" :prefix-icon="Search" aria-label="搜索设备" placeholder="搜索编号 / 姓名 / 学号 / IP" clearable />
     <div class="row filters">
-      <el-radio-group v-model="filter" size="small">
+      <el-radio-group v-model="filter" size="small" aria-label="设备筛选">
         <el-radio-button value="all">全部</el-radio-button>
         <el-radio-button value="online">在线</el-radio-button>
         <el-radio-button value="checked">已签到</el-radio-button>
@@ -88,16 +87,16 @@ function applyRange() {
       <span class="muted small">{{ shown.length }} 台</span>
     </div>
     <div class="row quick">
-      <el-button size="small" link type="primary" @click="addShown(true)">选中列表内在线</el-button>
-      <el-button size="small" link type="primary" @click="addShown(false)">选中列表全部</el-button>
+      <el-button size="small" link type="primary" @click="addShown(true)">选在线</el-button>
+      <el-button size="small" link type="primary" @click="addShown(false)">全选</el-button>
       <el-button size="small" link type="primary" @click="invert">反选</el-button>
       <el-button size="small" link :disabled="!selected.length" @click="setSelection([])">清空</el-button>
     </div>
-    <el-input v-model="range" size="small" placeholder="按编号添加，如 1-20, 25" @keyup.enter="applyRange">
+    <el-input v-model="range" size="small" aria-label="按编号范围添加" placeholder="1-20, 25" @keyup.enter="applyRange">
       <template #append><el-button size="small" @click="applyRange">添加</el-button></template>
     </el-input>
 
-    <el-scrollbar :height="height" class="list">
+    <el-scrollbar :max-height="height" class="list" :class="{ dimmed: mode === 'online' }">
       <div
         v-for="d in shown"
         :key="d.assigned_id"
@@ -120,10 +119,11 @@ function applyRange() {
 
 <style scoped>
 .picker { display: flex; flex-direction: column; gap: 10px; }
-.hint { margin: 0; font-size: 12px; color: var(--el-text-color-secondary); }
 .quick { gap: 4px 12px; }
 .quick .el-button + .el-button { margin-left: 0; }
-.list { border: 1px solid var(--app-border); border-radius: 8px; }
+.list { border: 1px solid var(--app-border); border-radius: 8px; transition: opacity .15s; }
+.list.dimmed { opacity: .68; }
+.list.dimmed:hover { opacity: 1; }
 .item { display: flex; align-items: center; gap: 8px; padding: 4px 10px; border-bottom: 1px solid var(--app-border); cursor: pointer; font-size: 13px; }
 .item:last-child { border-bottom: none; }
 .item:hover { background: var(--el-fill-color-light); }

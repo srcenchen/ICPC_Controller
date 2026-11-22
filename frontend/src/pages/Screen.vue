@@ -50,46 +50,51 @@ async function toggle(next: boolean) {
 
 <template>
   <div class="page">
-    <el-empty v-if="isCloudAll" description="屏幕画面只在具体机房内查看。请先在左上角选择一个机房。" />
+    <el-empty v-if="isCloudAll" description="请先选择机房" />
     <template v-else>
       <div class="page-head">
-        <div>
-          <h1>屏幕墙</h1>
-          <p>并发限流轮询截图（支持百台选手机同时预览不卡死），点击任意画面查看实时高清流。</p>
-        </div>
+        <h1>屏幕墙</h1>
         <div class="actions">
-          <span class="muted small">选手机屏幕采集</span>
-          <el-switch :model-value="!!enabled" :loading="enabled === null" inline-prompt active-text="开启" inactive-text="关闭" @change="(v: string | number | boolean) => toggle(!!v)" />
+          <el-switch
+            :model-value="!!enabled"
+            :loading="enabled === null"
+            aria-label="屏幕采集开关"
+            style="--el-switch-off-color: #909399"
+            inline-prompt
+            active-text="采集中"
+            inactive-text="已关闭"
+            @change="(v: string | number | boolean) => toggle(!!v)"
+          />
         </div>
       </div>
 
-      <el-alert v-if="enabled === false" type="warning" show-icon :closable="false" title="屏幕采集当前已关闭，选手机不会推送画面。点击右上角开关即可开启。" />
-
       <el-card shadow="never" body-style="padding: 12px 16px">
-        <div class="row">
-          <el-input v-model="query" :prefix-icon="Search" placeholder="搜索姓名 / 学号 / 编号 / 主机名 / IP" clearable style="width: 280px" />
-          <el-radio-group v-model="checkinFilter">
-            <el-radio-button value="">全部在线</el-radio-button>
+        <div class="row toolbar">
+          <el-input v-model="query" :prefix-icon="Search" aria-label="搜索设备" placeholder="搜索编号 / 姓名 / IP" clearable class="search" />
+          <el-radio-group v-model="checkinFilter" aria-label="签到筛选">
+            <el-radio-button value="">在线 {{ onlineDevices.length }}</el-radio-button>
             <el-radio-button value="1">已签到</el-radio-button>
             <el-radio-button value="0">未签到</el-radio-button>
           </el-radio-group>
           <span class="spacer" />
-          <el-button :icon="manualPause ? VideoPlay : VideoPause" @click="manualPause = !manualPause">{{ manualPause ? "继续轮询" : "暂停" }}</el-button>
-          <el-button :icon="Refresh" :disabled="!enabled" @click="refreshKey++">刷新</el-button>
-          <span class="muted small">间隔</span>
-          <el-select v-model="interval" style="width: 96px">
-            <el-option :value="1000" label="1 秒" />
-            <el-option :value="2000" label="2 秒" />
-            <el-option :value="5000" label="5 秒" />
-            <el-option :value="10000" label="10 秒" />
-          </el-select>
-          <span class="muted small">尺寸</span>
-          <el-slider v-model="size" :min="180" :max="520" :step="20" style="width: 120px" :show-tooltip="false" />
-          <el-tag type="info">{{ shown.length }} / {{ onlineDevices.length }} 台在线</el-tag>
+          <div class="row nowrap controls">
+            <el-button :icon="manualPause ? VideoPlay : VideoPause" @click="manualPause = !manualPause">{{ manualPause ? "继续" : "暂停" }}</el-button>
+            <el-button :icon="Refresh" :disabled="!enabled" @click="refreshKey++">刷新</el-button>
+            <el-select v-model="interval" aria-label="刷新间隔" style="width: 88px">
+              <el-option :value="1000" label="每 1 秒" />
+              <el-option :value="2000" label="每 2 秒" />
+              <el-option :value="5000" label="每 5 秒" />
+              <el-option :value="10000" label="每 10 秒" />
+            </el-select>
+            <el-slider v-model="size" aria-label="画面尺寸" :min="180" :max="520" :step="20" style="width: 84px" :show-tooltip="false" />
+          </div>
         </div>
       </el-card>
 
-      <div v-if="shown.length" :key="refreshKey" class="wall" :style="{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }">
+      <el-empty v-if="enabled === false" description="屏幕采集已关闭">
+        <el-button type="primary" @click="toggle(true)">开启屏幕采集</el-button>
+      </el-empty>
+      <div v-else-if="shown.length" :key="refreshKey" class="wall" :style="{ gridTemplateColumns: `repeat(auto-fill, minmax(${size}px, 1fr))` }">
         <div v-for="d in shown" :key="d.assigned_id" class="tile" @click="store.screenID = d.assigned_id">
           <ScreenTile :id="d.assigned_id" :room="store.roomID" :interval="interval" :paused="paused" />
           <div class="caption">
@@ -99,20 +104,23 @@ async function toggle(next: boolean) {
               <span class="muted small"> {{ d.student_num || parseIP(d.local_ip) || checkinLabel(d.checkin_status) }}</span>
             </div>
             <el-tooltip content="设备详情">
-              <el-button size="small" text circle :icon="InfoFilled" @click.stop="store.detailID = d.assigned_id" />
+              <el-button size="small" text circle :icon="InfoFilled" aria-label="设备详情" @click.stop="store.detailID = d.assigned_id" />
             </el-tooltip>
             <el-tooltip content="远程终端">
-              <el-button size="small" text circle :icon="Monitor" @click.stop="store.terminalID = d.assigned_id" />
+              <el-button size="small" text circle :icon="Monitor" aria-label="远程终端" @click.stop="store.terminalID = d.assigned_id" />
             </el-tooltip>
           </div>
         </div>
       </div>
-      <el-empty v-else :description="onlineDevices.length ? '没有匹配的在线设备' : '当前没有在线设备'" />
+      <el-empty v-else :description="onlineDevices.length ? '没有匹配的在线设备' : '没有在线设备'" />
     </template>
   </div>
 </template>
 
 <style scoped>
+.toolbar { gap: 8px; }
+.search { flex: 1; min-width: 130px; max-width: 210px; }
+.controls { flex-shrink: 0; }
 .wall { display: grid; gap: 12px; }
 .tile { background: var(--el-bg-color); border: 1px solid var(--app-border); border-radius: 10px; overflow: hidden; cursor: pointer; transition: box-shadow .15s, border-color .15s; }
 .tile:hover { border-color: var(--el-color-primary-light-5); box-shadow: var(--el-box-shadow-light); }

@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from "vue";
-import { Search, Download, Sort, RefreshLeft } from "@element-plus/icons-vue";
+import { Search, Download, Sort, RefreshLeft, Monitor, CircleCheck, Clock, Remove } from "@element-plus/icons-vue";
 import { api, apiPath } from "@/lib/api";
 import { store, isCloudAll, run, confirmAction, loadDevices, fleetDevices, toast } from "@/lib/store";
 import { checkinLabel, checkinType, downloadCSV, formatTime, matchDevice } from "@/lib/utils";
@@ -70,10 +70,7 @@ function exportCloud() {
 <template>
   <div class="page">
     <div class="page-head">
-      <div>
-        <h1>{{ isCloudAll ? "签到总览" : "签到" }}</h1>
-        <p>{{ isCloudAll ? "签到操作请进入具体机房完成，这里只汇总。" : "选手通常在选手机上自行签到；这里用于补签、签退、换机。" }}</p>
-      </div>
+      <h1>{{ isCloudAll ? "签到总览" : "签到" }}</h1>
       <div class="actions">
         <el-button v-if="isCloudAll" :icon="Download" @click="exportCloud">导出 CSV</el-button>
         <template v-else>
@@ -84,18 +81,29 @@ function exportCloud() {
     </div>
 
     <div class="metrics">
-      <button class="metric" @click="status = ''"><div><div class="value">{{ stats.total }}</div><div class="label">设备</div></div></button>
-      <button class="metric" @click="status = '1'"><div><div class="value ok">{{ stats.checked_in }}</div><div class="label">已签到</div></div>
-        <el-progress type="circle" :width="44" :stroke-width="5" :percentage="stats.total ? Math.round((stats.checked_in / stats.total) * 100) : 0" class="ring" /></button>
-      <button class="metric" @click="status = '0'"><div><div class="value">{{ stats.not_checked }}</div><div class="label">未签到</div></div></button>
-      <button class="metric" @click="status = '2'"><div><div class="value warn">{{ stats.checked_out }}</div><div class="label">已签退</div></div></button>
+      <button class="metric" :class="{ active: status === '' }" @click="status = ''">
+        <span class="icon" style="background: var(--el-color-primary-light-9); color: var(--el-color-primary)"><el-icon><Monitor /></el-icon></span>
+        <div><div class="value">{{ stats.total }}</div><div class="label">设备</div></div>
+      </button>
+      <button class="metric" :class="{ active: status === '1' }" @click="status = '1'">
+        <span class="icon" style="background: var(--el-color-success-light-9); color: var(--el-color-success)"><el-icon><CircleCheck /></el-icon></span>
+        <div><div class="value ok">{{ stats.checked_in }}<span class="muted small"> · {{ stats.total ? Math.round((stats.checked_in / stats.total) * 100) : 0 }}%</span></div><div class="label">已签到</div></div>
+      </button>
+      <button class="metric" :class="{ active: status === '0' }" @click="status = '0'">
+        <span class="icon" style="background: var(--el-fill-color); color: var(--el-text-color-secondary)"><el-icon><Clock /></el-icon></span>
+        <div><div class="value">{{ stats.not_checked }}</div><div class="label">未签到</div></div>
+      </button>
+      <button class="metric" :class="{ active: status === '2' }" @click="status = '2'">
+        <span class="icon" style="background: var(--el-color-warning-light-9); color: var(--el-color-warning)"><el-icon><Remove /></el-icon></span>
+        <div><div class="value warn">{{ stats.checked_out }}</div><div class="label">已签退</div></div>
+      </button>
     </div>
 
     <FleetTable v-if="isCloudAll" :selectable="false" manage-page="checkin" height="calc(100vh - 360px)" />
 
     <el-card v-else shadow="never" body-style="padding: 12px 16px">
       <div class="row toolbar">
-        <el-input v-model="query" :prefix-icon="Search" placeholder="搜索姓名 / 学号 / 编号" clearable style="width: 280px" />
+        <el-input v-model="query" :prefix-icon="Search" placeholder="搜索姓名 / 学号 / 编号" clearable class="search" />
         <el-radio-group v-model="status">
           <el-radio-button value="">全部</el-radio-button>
           <el-radio-button value="1">已签到</el-radio-button>
@@ -103,18 +111,18 @@ function exportCloud() {
           <el-radio-button value="2">已签退</el-radio-button>
         </el-radio-group>
       </div>
-      <el-table :data="shown" row-key="assigned_id" height="calc(100vh - 380px)" :empty-text="store.devices.length ? '没有匹配的设备' : '还没有设备'" :default-sort="{ prop: 'assigned_id', order: 'ascending' }">
-        <el-table-column label="编号" prop="assigned_id" width="90" sortable>
+      <el-table :data="shown" row-key="assigned_id" max-height="calc(100vh - 320px)" :empty-text="store.devices.length ? '没有匹配的设备' : '暂无设备'" :default-sort="{ prop: 'assigned_id', order: 'ascending' }">
+        <el-table-column label="编号" prop="assigned_id" width="84" sortable>
           <template #default="{ row }"><el-button link type="primary" class="mono" @click="store.detailID = row.assigned_id"><b>#{{ row.assigned_id }}</b></el-button></template>
         </el-table-column>
-        <el-table-column label="姓名" prop="student_name" min-width="110" sortable><template #default="{ row }">{{ row.student_name || "—" }}</template></el-table-column>
-        <el-table-column label="学号" prop="student_num" min-width="130" sortable><template #default="{ row }"><span class="mono">{{ row.student_num || "—" }}</span></template></el-table-column>
-        <el-table-column label="状态" width="100" sortable :sort-by="(row: Device) => row.checkin_status">
+        <el-table-column label="姓名" prop="student_name" min-width="80" sortable><template #default="{ row }">{{ row.student_name || "—" }}</template></el-table-column>
+        <el-table-column label="学号" prop="student_num" min-width="96" sortable><template #default="{ row }"><span class="mono">{{ row.student_num || "—" }}</span></template></el-table-column>
+        <el-table-column label="状态" width="82" sortable :sort-by="(row: Device) => row.checkin_status">
           <template #default="{ row }"><el-tag size="small" :type="checkinType(row.checkin_status)">{{ checkinLabel(row.checkin_status) }}</el-tag></template>
         </el-table-column>
-        <el-table-column label="签到时间" width="170"><template #default="{ row }"><span class="small">{{ row.checkin_status ? formatTime(row.checkin_time) : "—" }}</span></template></el-table-column>
-        <el-table-column label="设备" width="90"><template #default="{ row }"><span class="row nowrap"><span class="dot" :class="{ on: row.connected }" />{{ row.connected ? "在线" : "离线" }}</span></template></el-table-column>
-        <el-table-column label="操作" width="230" align="right" fixed="right">
+        <el-table-column label="签到时间" width="136"><template #default="{ row }"><span class="small">{{ row.checkin_status ? formatTime(row.checkin_time) : "—" }}</span></template></el-table-column>
+        <el-table-column label="设备" width="72"><template #default="{ row }"><span class="row nowrap"><span class="dot" :class="{ on: row.connected }" />{{ row.connected ? "在线" : "离线" }}</span></template></el-table-column>
+        <el-table-column label="操作" width="156" align="right">
           <template #default="{ row }">
             <div class="ops">
               <el-button v-if="row.checkin_status !== 1" size="small" type="primary" @click="checkinID = row.assigned_id">{{ row.checkin_status === 2 ? "重新签到" : "签到" }}</el-button>
@@ -133,12 +141,12 @@ function exportCloud() {
 
     <CheckinDialog :id="checkinID" @close="checkinID = null" />
 
-    <el-dialog :model-value="swapFrom != null" title="换机" width="440px" append-to-body @update:model-value="(v: boolean) => !v && (swapFrom = null)">
-      <p class="muted" style="margin-top: 0">把 <b>#{{ swapFrom }}</b> 的签到信息转移到另一台设备（目标若已有签到，两者互换）。</p>
+    <el-dialog :model-value="swapFrom != null" :title="`#${swapFrom} 换机`" width="420px" append-to-body @update:model-value="(v: boolean) => !v && (swapFrom = null)">
       <el-select
         v-model="swapTo"
         filterable
-        placeholder="选择目标设备（可输入编号 / 姓名 / 学号搜索）"
+        aria-label="目标设备"
+        placeholder="选择目标设备"
         style="width: 100%"
         :filter-method="(q: string) => { swapQuery = q; }"
       >
@@ -161,9 +169,9 @@ function exportCloud() {
 
 <style scoped>
 .toolbar { margin-bottom: 12px; }
+.search { flex: 1; min-width: 180px; max-width: 280px; }
 .value.ok { color: var(--el-color-success); }
 .value.warn { color: var(--el-color-warning); }
-.ring { margin-left: auto; }
 .ops { display: inline-flex; gap: 6px; justify-content: flex-end; }
 .ops .el-button + .el-button { margin-left: 0; }
 </style>

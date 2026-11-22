@@ -35,7 +35,6 @@ defineExpose({ load });
   <el-card shadow="never">
     <template #header>
       <div class="card-title">跨机房任务回执
-        <span class="muted small">“已接收”只表示中转收到，执行结果请进入机房查看</span>
         <div class="actions"><el-button size="small" :icon="Refresh" :loading="loading" @click="load">刷新</el-button></div>
       </div>
     </template>

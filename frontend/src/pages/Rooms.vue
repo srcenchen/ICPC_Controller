@@ -25,7 +25,7 @@ onMounted(refresh);
 <template>
   <div class="page">
     <template v-if="!isCloud">
-      <div class="page-head"><div><h1>机房连接</h1><p>当前不是云端模式。</p></div></div>
+      <div class="page-head"><h1>机房连接</h1></div>
       <el-card shadow="never">
         <el-descriptions :column="1" border>
           <el-descriptions-item label="机房">{{ store.deployment.room_name || "当前局域网" }}</el-descriptions-item>
@@ -33,14 +33,14 @@ onMounted(refresh);
           <el-descriptions-item label="云端连接">{{ store.connection || "未连接" }}</el-descriptions-item>
         </el-descriptions>
         <div class="row" style="margin-top: 16px">
-          <el-button type="primary" @click="go('settings')">配置部署模式</el-button>
-          <el-button @click="go('devices')">管理本地设备</el-button>
+          <el-button type="primary" @click="go('settings')">部署设置</el-button>
+          <el-button @click="go('devices')">本地设备</el-button>
         </div>
       </el-card>
     </template>
     <template v-else>
       <div class="page-head">
-        <div><h1>机房总览</h1><p>进入机房后，设备、命令、分发等操作都作用于该机房。</p></div>
+        <h1>机房总览</h1>
         <div class="actions"><el-button :icon="Refresh" :loading="loading" @click="refresh">刷新</el-button></div>
       </div>
       <div class="grid">
@@ -48,18 +48,20 @@ onMounted(refresh);
           <div class="row">
             <span class="dot" :class="{ on: room.online }" /><b class="name">{{ room.name }}</b>
             <span class="spacer" />
-            <el-tag size="small" :type="room.online ? 'success' : 'info'">{{ room.online ? "中转在线" : "中转离线" }}</el-tag>
+            <el-tag size="small" :type="room.online ? 'success' : 'info'">{{ room.online ? "在线" : "离线" }}</el-tag>
           </div>
-          <div class="num">{{ room.devices.filter((d) => d.connected).length }}<span class="muted"> / {{ room.devices.length }} 台在线</span></div>
-          <div class="muted small">已签到 {{ room.devices.filter((d) => d.checkin_status === 1).length }} · 最后上报 {{ timeAgo(room.last_seen) }}<span v-if="room.transfer_phase"> · {{ room.transfer_phase }}</span></div>
+          <div class="num">{{ room.devices.filter((d) => d.connected).length }}<span class="muted"> / {{ room.devices.length }}</span></div>
+          <div class="muted small">已签到 {{ room.devices.filter((d) => d.checkin_status === 1).length }} · {{ timeAgo(room.last_seen) }}<span v-if="room.transfer_phase"> · {{ room.transfer_phase }}</span></div>
           <div class="row foot">
-            <el-button type="primary" :icon="Right" @click="setRoom(room.id, 'dashboard')">进入机房</el-button>
+            <el-button type="primary" :icon="Right" @click="setRoom(room.id, 'dashboard')">进入</el-button>
             <span class="spacer" />
             <el-button text type="danger" :icon="Delete" @click="remove(room)">删除</el-button>
           </div>
         </el-card>
       </div>
-      <el-empty v-if="!store.rooms.length" description="还没有机房连接。请在机房中转的“设置 → 部署”里填写云端地址和相同的连接密钥。" />
+      <el-empty v-if="!store.rooms.length" description="暂无机房">
+        <el-button type="primary" @click="go('settings')">部署设置</el-button>
+      </el-empty>
     </template>
   </div>
 </template>

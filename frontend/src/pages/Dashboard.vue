@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref } from "vue";
-import { Monitor, CircleCheck, CircleClose, Tickets, VideoCamera, Operation, FolderOpened, Notification, Warning } from "@element-plus/icons-vue";
+import { Monitor, CircleCheck, CircleClose, Tickets, Notification, Warning } from "@element-plus/icons-vue";
 import { api } from "@/lib/api";
 import { store, go, isCloudAll, onAdmin, setRoom, toastError, fleetDevices } from "@/lib/store";
 import { formatTime, statusLabel, statusType, targetLabel, timeAgo } from "@/lib/utils";
@@ -91,7 +91,7 @@ function openCommand(c: CommandLog) {
   <div class="page">
     <!-- Cloud: all rooms -->
     <template v-if="isCloudAll">
-      <div class="page-head"><div><h1>全部机房总览</h1><p>点击机房卡片进入该机房管理。</p></div></div>
+      <div class="page-head"><h1>全部机房</h1></div>
       <div class="metrics">
         <button class="metric" @click="go('devices')"><span class="icon" style="background: var(--el-color-primary-light-9); color: var(--el-color-primary)"><el-icon><Monitor /></el-icon></span><div><div class="value">{{ cloud.total }}</div><div class="label">设备总数</div></div></button>
         <button class="metric" @click="go('devices')"><span class="icon" style="background: var(--el-color-success-light-9); color: var(--el-color-success)"><el-icon><CircleCheck /></el-icon></span><div><div class="value">{{ cloud.online }}</div><div class="label">在线</div></div></button>
@@ -121,19 +121,13 @@ function openCommand(c: CommandLog) {
 
     <!-- Single room -->
     <template v-else>
+      <div class="page-head"><h1>总览</h1></div>
+
       <div class="metrics">
         <button class="metric" @click="go('devices')"><span class="icon" style="background: var(--el-color-primary-light-9); color: var(--el-color-primary)"><el-icon><Monitor /></el-icon></span><div><div class="value">{{ local.total }}</div><div class="label">设备总数</div></div></button>
         <button class="metric" @click="go('devices')"><span class="icon" style="background: var(--el-color-success-light-9); color: var(--el-color-success)"><el-icon><CircleCheck /></el-icon></span><div><div class="value">{{ local.online }}</div><div class="label">在线</div></div></button>
         <button class="metric" @click="go('devices')"><span class="icon" style="background: var(--el-fill-color); color: var(--el-text-color-secondary)"><el-icon><CircleClose /></el-icon></span><div><div class="value">{{ local.total - local.online }}</div><div class="label">离线</div></div></button>
         <button class="metric" @click="go('checkin')"><span class="icon" style="background: var(--el-color-warning-light-9); color: var(--el-color-warning)"><el-icon><Tickets /></el-icon></span><div><div class="value">{{ local.checked }}<span class="muted small"> / {{ local.total }}</span></div><div class="label">已签到</div></div></button>
-      </div>
-
-      <div class="quick">
-        <el-button :icon="VideoCamera" @click="go('screen')">屏幕墙</el-button>
-        <el-button :icon="Operation" @click="go('commands')">批量命令</el-button>
-        <el-button :icon="FolderOpened" @click="go('distribute')">文件分发</el-button>
-        <el-button :icon="Tickets" @click="go('checkin')">签到管理</el-button>
-        <el-button :icon="Notification" @click="go('broadcast')">广播</el-button>
       </div>
 
       <el-card v-if="task?.status === 'running'" shadow="never">
@@ -163,11 +157,11 @@ function openCommand(c: CommandLog) {
 
         <el-card shadow="never">
           <template #header><div class="card-title">最近命令<div class="actions"><el-button size="small" link type="primary" @click="go('commands')">去执行</el-button></div></div></template>
-          <el-table :data="stats?.recent_commands || []" size="small" max-height="300" empty-text="还没有命令记录" row-class-name="clickable-row" @row-click="openCommand">
-            <el-table-column label="时间" width="150"><template #default="{ row }"><span class="small">{{ formatTime(row.created_at) }}</span></template></el-table-column>
-            <el-table-column label="目标" width="90"><template #default="{ row }">{{ targetLabel(row) }}</template></el-table-column>
-            <el-table-column label="命令" min-width="180"><template #default="{ row }"><span class="mono small ellipsis">{{ row.command }}</span></template></el-table-column>
-            <el-table-column label="状态" width="90"><template #default="{ row }"><el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
+          <el-table :data="stats?.recent_commands || []" size="small" max-height="260" empty-text="暂无命令记录" row-class-name="clickable-row" @row-click="openCommand">
+            <el-table-column label="时间" width="136"><template #default="{ row }"><span class="small">{{ formatTime(row.created_at) }}</span></template></el-table-column>
+            <el-table-column label="目标" width="76"><template #default="{ row }">{{ targetLabel(row) }}</template></el-table-column>
+            <el-table-column label="命令" min-width="140"><template #default="{ row }"><span class="mono small ellipsis">{{ row.command }}</span></template></el-table-column>
+            <el-table-column label="状态" width="78" align="right"><template #default="{ row }"><el-tag size="small" :type="statusType(row.status)">{{ statusLabel(row.status) }}</el-tag></template></el-table-column>
           </el-table>
         </el-card>
       </div>
@@ -178,9 +172,8 @@ function openCommand(c: CommandLog) {
 </template>
 
 <style scoped>
-.quick { display: flex; gap: 8px; flex-wrap: wrap; }
-.quick .el-button + .el-button { margin-left: 0; }
-.grid2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+.grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 900px) { .grid2 { grid-template-columns: 1fr; } }
 .alert { display: flex; align-items: center; gap: 8px; padding: 8px 6px; border-bottom: 1px solid var(--app-border); cursor: pointer; border-radius: 6px; }
 .alert:hover { background: var(--el-fill-color-light); }
 .rooms { display: grid; grid-template-columns: repeat(auto-fill, minmax(240px, 1fr)); gap: 12px; }

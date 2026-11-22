@@ -97,7 +97,6 @@ onBeforeUnmount(() => {
           <span v-if="device.student_num" class="muted mono small">{{ device.student_num }}</span>
           <span class="muted small">· {{ parseIP(device.local_ip) || device.hostname }}</span>
         </template>
-        <el-tag size="small" :type="hd ? 'primary' : 'info'" effect="plain">{{ hd ? "实时高清流" : "实时流畅流" }}</el-tag>
       </div>
     </template>
     <div ref="box" class="stage">

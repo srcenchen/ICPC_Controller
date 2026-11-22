@@ -151,11 +151,7 @@ function nameOf(id: number) {
 <template>
   <div class="page">
     <div class="page-head">
-      <div>
-        <h1>{{ isCloudAll ? "云端文件分发" : "文件分发" }}</h1>
-        <p v-if="isCloudAll">云端保存一份；各机房拉取并校验后，再在机房内 P2P 分发到选手机。</p>
-        <p v-else>局域网 P2P 分发，逐文件 SHA-256 校验，失败自动重试，可断点补传。</p>
-      </div>
+      <h1>{{ isCloudAll ? "云端文件分发" : "文件分发" }}</h1>
     </div>
 
     <!-- Running / finished task -->
@@ -207,75 +203,83 @@ function nameOf(id: number) {
 
     <!-- Preparation -->
     <template v-else>
-      <el-card shadow="never">
-        <template #header>
-          <div class="card-title"><span class="step">1</span>选择文件
-            <div class="actions">
-              <span v-if="pickedFiles.length" class="muted small">已选 {{ pickedFiles.length }} 个，共 {{ formatBytes(totalSize) }}</span>
-              <el-button size="small" type="danger" plain :icon="Delete" :disabled="!pickedFiles.length" @click="removeFiles">删除选中</el-button>
-            </div>
-          </div>
-        </template>
-        <el-upload
-          drag
-          multiple
-          :action="apiPath('/api/distribution/upload')"
-          name="file"
-          with-credentials
-          :show-file-list="true"
-          :on-success="onUploaded"
-          :on-error="onUploadError"
-          class="upload"
-        >
-          <el-icon class="el-icon--upload"><UploadFilled /></el-icon>
-          <div class="el-upload__text">把文件拖到这里，或<em>点击上传</em></div>
-        </el-upload>
-        <el-table :data="files" size="small" max-height="300" empty-text="文件库为空，请先上传" row-key="name" row-class-name="clickable-row"
-          @row-click="(f: DistFile) => (pickedFiles = pickedFiles.includes(f.name) ? pickedFiles.filter((n) => n !== f.name) : [...pickedFiles, f.name])">
-          <el-table-column width="44">
-            <template #header>
-              <el-checkbox :model-value="files.length > 0 && pickedFiles.length === files.length" :indeterminate="pickedFiles.length > 0 && pickedFiles.length < files.length"
-                @change="(v: string | number | boolean) => (pickedFiles = v ? files.map((f) => f.name) : [])" />
-            </template>
-            <template #default="{ row }"><el-checkbox :model-value="pickedFiles.includes(row.name)" class="passive" /></template>
-          </el-table-column>
-          <el-table-column label="文件名" prop="name" min-width="240" />
-          <el-table-column label="大小" width="110"><template #default="{ row }">{{ formatBytes(row.size) }}</template></el-table-column>
-          <el-table-column label="上传时间" prop="mod_time" width="200" />
-        </el-table>
-      </el-card>
-
-      <FleetTable v-if="isCloudAll" height="320px" />
+      <FleetTable v-if="isCloudAll" height="300px" />
 
       <div :class="isCloudAll ? 'stack' : 'workspace'">
-        <el-card v-if="!isCloudAll" shadow="never">
-          <template #header><div class="card-title"><span class="step">2</span>选择目标</div></template>
-          <TargetPicker v-model:mode="mode" v-model:selected="picked" :devices="store.devices" height="300px" />
+        <el-card v-if="!isCloudAll" shadow="never" class="sticky">
+          <template #header><div class="card-title">目标</div></template>
+          <TargetPicker v-model:mode="mode" v-model:selected="picked" :devices="store.devices" height="calc(100vh - 380px)" />
         </el-card>
-        <el-card shadow="never">
-          <template #header><div class="card-title"><span class="step">{{ isCloudAll ? 2 : 3 }}</span>分发选项</div></template>
-          <el-form label-position="top">
-            <el-form-item label="保存目录（选手机上）">
-              <el-input v-model="saveDir" class="mono" placeholder="/home/cwxu/桌面" />
-              <div class="row quick-dirs">
-                <span class="muted small">常用目录：</span>
-                <el-button size="small" link type="primary" @click="saveDir = '/home/cwxu/桌面'">/home/cwxu/桌面</el-button>
-                <el-button size="small" link type="primary" @click="saveDir = '/home/cwxu/Desktop'">/home/cwxu/Desktop</el-button>
-                <el-button size="small" link type="primary" @click="saveDir = '/home/cwxu'">/home/cwxu</el-button>
-                <el-button size="small" link type="primary" @click="saveDir = '/tmp'">/tmp</el-button>
+
+        <div class="stack">
+          <el-card shadow="never">
+            <template #header>
+              <div class="card-title">文件
+                <div class="actions">
+                  <span v-if="pickedFiles.length" class="muted small">已选 {{ pickedFiles.length }} 个 · {{ formatBytes(totalSize) }}</span>
+                  <el-button size="small" type="danger" plain :icon="Delete" :disabled="!pickedFiles.length" @click="removeFiles">删除选中</el-button>
+                </div>
               </div>
-            </el-form-item>
-            <el-form-item v-if="!isCloudAll" label="服务端宣告 IP">
-              <el-input v-model="serverIP" placeholder="留空自动探测；多网卡时请填写选手机可访问的地址" />
-            </el-form-item>
-            <el-form-item label="全部文件到达后执行（可选）">
-              <el-input v-model="postCmd" class="mono" placeholder="例如：chown -R cwxu:cwxu /home/cwxu/桌面" />
-            </el-form-item>
-          </el-form>
-          <el-button type="primary" size="large" :icon="CaretRight" :loading="starting" :disabled="!pickedFiles.length" class="start" @click="start">
-            {{ isCloudAll ? `向 ${store.fleet.length} 台设备分发（入队）` : `开始分发到 ${mode === "online" ? "全部在线（" + onlineDevices.length + " 台）" : picked.length + " 台设备"}` }}
-          </el-button>
-        </el-card>
+            </template>
+            <el-upload
+              drag
+              multiple
+              :action="apiPath('/api/distribution/upload')"
+              name="file"
+              with-credentials
+              :show-file-list="true"
+              :on-success="onUploaded"
+              :on-error="onUploadError"
+              class="upload"
+            >
+              <div class="upload-inline">
+                <el-icon class="upload-icon"><UploadFilled /></el-icon>
+                <span class="el-upload__text">拖拽文件到此处，或<em>点击上传</em></span>
+              </div>
+            </el-upload>
+            <el-table :data="files" size="small" max-height="240" empty-text="暂无文件" row-key="name" row-class-name="clickable-row"
+              @row-click="(f: DistFile) => (pickedFiles = pickedFiles.includes(f.name) ? pickedFiles.filter((n) => n !== f.name) : [...pickedFiles, f.name])">
+              <el-table-column width="38">
+                <template #header>
+                  <el-checkbox :model-value="files.length > 0 && pickedFiles.length === files.length" :indeterminate="pickedFiles.length > 0 && pickedFiles.length < files.length"
+                    @change="(v: string | number | boolean) => (pickedFiles = v ? files.map((f) => f.name) : [])" />
+                </template>
+                <template #default="{ row }"><el-checkbox :model-value="pickedFiles.includes(row.name)" class="passive" /></template>
+              </el-table-column>
+              <el-table-column label="文件名" prop="name" min-width="160" show-overflow-tooltip />
+              <el-table-column label="大小" width="90"><template #default="{ row }">{{ formatBytes(row.size) }}</template></el-table-column>
+              <el-table-column label="上传时间" prop="mod_time" width="160" />
+            </el-table>
+          </el-card>
+
+          <el-card shadow="never">
+            <template #header><div class="card-title">分发选项</div></template>
+            <el-form label-width="80px" class="opts-form">
+              <el-form-item label="保存目录">
+                <div class="dir-field">
+                  <el-input v-model="saveDir" class="mono" placeholder="/home/cwxu/桌面" />
+                  <div class="row quick-dirs">
+                    <el-button size="small" link type="primary" @click="saveDir = '/home/cwxu/桌面'">/home/cwxu/桌面</el-button>
+                    <el-button size="small" link type="primary" @click="saveDir = '/home/cwxu/Desktop'">/home/cwxu/Desktop</el-button>
+                    <el-button size="small" link type="primary" @click="saveDir = '/home/cwxu'">/home/cwxu</el-button>
+                    <el-button size="small" link type="primary" @click="saveDir = '/tmp'">/tmp</el-button>
+                  </div>
+                </div>
+              </el-form-item>
+              <el-form-item v-if="!isCloudAll" label="服务端 IP">
+                <el-input v-model="serverIP" placeholder="留空自动探测" />
+              </el-form-item>
+              <el-form-item label="后置命令">
+                <el-input v-model="postCmd" class="mono" placeholder="chown -R cwxu:cwxu /home/cwxu/桌面" />
+              </el-form-item>
+              <el-form-item>
+                <el-button type="primary" :icon="CaretRight" :loading="starting" :disabled="!pickedFiles.length" @click="start">
+                  {{ isCloudAll ? `入队分发 · ${store.fleet.length} 台` : `开始分发 · ${mode === "online" ? onlineDevices.length : picked.length} 台` }}
+                </el-button>
+              </el-form-item>
+            </el-form>
+          </el-card>
+        </div>
       </div>
       <JobsTable v-if="isCloudAll" ref="jobs" />
     </template>
@@ -283,12 +287,13 @@ function nameOf(id: number) {
 </template>
 
 <style scoped>
-.step { display: inline-grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; background: var(--el-color-primary); color: #fff; font-size: 12px; }
 .upload { margin-bottom: 12px; }
-.upload :deep(.el-upload-dragger) { padding: 18px; }
-.start { width: 100%; }
+.upload :deep(.el-upload-dragger) { padding: 14px 16px; }
+.upload-inline { display: flex; align-items: center; justify-content: center; gap: 8px; }
+.upload-icon { font-size: 22px; color: var(--el-text-color-placeholder); }
+.opts-form { max-width: 580px; }
+.dir-field { width: 100%; }
 .err { color: var(--el-color-danger); }
 .passive { pointer-events: none; }
 .quick-dirs { margin-top: 4px; gap: 4px 10px; }
-.quick-dirs .el-button + .el-button { margin-left: 0; }
 </style>

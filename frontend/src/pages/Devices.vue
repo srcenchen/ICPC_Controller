@@ -64,7 +64,7 @@ function onCommand(cmd: string, d: Device) {
   <div class="page">
     <template v-if="isCloudAll">
       <div class="page-head">
-        <div><h1>全部设备</h1><p>编号仅在同一机房内唯一。勾选后可到命令、分发、电源页统一操作。</p></div>
+        <h1>全部设备</h1>
         <div class="actions">
           <el-button :icon="Download" @click="exportFleet">导出 CSV</el-button>
           <el-button type="danger" plain @click="resetContest()">赛事重置</el-button>
@@ -75,15 +75,15 @@ function onCommand(cmd: string, d: Device) {
 
     <template v-else>
       <div class="page-head">
-        <div><h1>设备</h1><p>点击任意一行查看详情；勾选多台后可批量操作。</p></div>
+        <h1>设备</h1>
         <div class="actions">
           <el-button tag="a" :href="apiPath('/api/devices/export')" :icon="Download">导出 Excel</el-button>
           <el-dropdown trigger="click">
-            <el-button :icon="More" />
+            <el-button :icon="More" aria-label="更多操作" />
             <template #dropdown>
               <el-dropdown-menu>
                 <el-dropdown-item @click="resetContest(isCloud && store.roomID ? [store.roomID] : undefined)">
-                  <span style="color: var(--el-color-danger)">赛事重置（清空全部设备）</span>
+                  <span style="color: var(--el-color-danger)">赛事重置</span>
                 </el-dropdown-item>
               </el-dropdown-menu>
             </template>
@@ -123,30 +123,30 @@ function onCommand(cmd: string, d: Device) {
           v-loading="store.devicesLoading"
           :data="shown"
           row-key="assigned_id"
-          height="calc(100vh - 300px)"
+          max-height="calc(100vh - 260px)"
           row-class-name="clickable-row"
-          :empty-text="store.devicesError || (store.devices.length ? '没有匹配的设备' : '还没有设备注册')"
+          :empty-text="store.devicesError || (store.devices.length ? '没有匹配的设备' : '暂无设备')"
           :default-sort="{ prop: 'assigned_id', order: 'ascending' }"
           @selection-change="(rows: Device[]) => (selected = rows)"
           @row-click="(row: Device) => (store.detailID = row.assigned_id)"
         >
-          <el-table-column type="selection" width="40" reserve-selection />
-          <el-table-column label="编号" prop="assigned_id" width="80" sortable>
+          <el-table-column type="selection" width="38" reserve-selection />
+          <el-table-column label="编号" prop="assigned_id" width="84" sortable>
             <template #default="{ row }"><b class="mono">#{{ row.assigned_id }}</b></template>
           </el-table-column>
-          <el-table-column label="选手" min-width="160" sortable :sort-by="(row: Device) => row.student_num || '~'">
+          <el-table-column label="选手" min-width="110" sortable :sort-by="(row: Device) => row.student_num || '~'">
             <template #default="{ row }">
               <div v-if="row.student_name">{{ row.student_name }}<div class="muted small mono">{{ row.student_num }}</div></div>
               <span v-else class="muted">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="主机 / IP" min-width="170">
+          <el-table-column label="主机 / IP" min-width="130">
             <template #default="{ row }">
               <div class="ellipsis">{{ row.hostname }}</div>
               <div class="muted small mono">{{ parseIP(row.local_ip) || "—" }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="健康" width="170">
+          <el-table-column label="健康" width="136">
             <template #default="{ row }">
               <div v-if="row.connected && row.cpu_pct != null" class="health">
                 <span>CPU</span><el-progress :percentage="Math.round(row.cpu_pct)" :color="healthColor(row.cpu_pct)" :stroke-width="5" />
@@ -155,26 +155,26 @@ function onCommand(cmd: string, d: Device) {
               <span v-else class="muted small">—</span>
             </template>
           </el-table-column>
-          <el-table-column label="签到" width="90" sortable :sort-by="(row: Device) => row.checkin_status">
+          <el-table-column label="签到" width="78" sortable :sort-by="(row: Device) => row.checkin_status">
             <template #default="{ row }"><el-tag size="small" :type="checkinType(row.checkin_status)">{{ checkinLabel(row.checkin_status) }}</el-tag></template>
           </el-table-column>
-          <el-table-column label="状态" width="110" sortable :sort-by="(row: Device) => (row.connected ? 0 : 1)">
+          <el-table-column label="状态" width="84" sortable :sort-by="(row: Device) => (row.connected ? 0 : 1)">
             <template #default="{ row }">
               <span class="row nowrap"><span class="dot" :class="{ on: row.connected }" />{{ row.connected ? "在线" : "离线" }}</span>
               <div v-if="!row.connected" class="muted small">{{ timeAgo(row.last_seen) }}</div>
             </template>
           </el-table-column>
-          <el-table-column label="操作" width="150" fixed="right" align="right">
+          <el-table-column label="操作" width="118" align="right">
             <template #default="{ row }">
               <div class="row nowrap ops" @click.stop>
-                <el-tooltip content="终端"><el-button size="small" circle :icon="Monitor" :disabled="!row.connected" @click="store.terminalID = row.assigned_id" /></el-tooltip>
-                <el-tooltip content="看屏幕"><el-button size="small" circle :icon="VideoCamera" :disabled="!row.connected" @click="store.screenID = row.assigned_id" /></el-tooltip>
+                <el-tooltip content="终端"><el-button size="small" circle :icon="Monitor" aria-label="打开终端" :disabled="!row.connected" @click="store.terminalID = row.assigned_id" /></el-tooltip>
+                <el-tooltip content="看屏幕"><el-button size="small" circle :icon="VideoCamera" aria-label="查看屏幕" :disabled="!row.connected" @click="store.screenID = row.assigned_id" /></el-tooltip>
                 <el-dropdown trigger="click" @command="(c: string) => onCommand(c, row)">
-                  <el-button size="small" circle :icon="More" />
+                  <el-button size="small" circle :icon="More" aria-label="更多操作" />
                   <template #dropdown>
                     <el-dropdown-menu>
-                      <el-dropdown-item command="detail">查看详情</el-dropdown-item>
-                      <el-dropdown-item command="command">对它发命令</el-dropdown-item>
+                      <el-dropdown-item command="detail">详情</el-dropdown-item>
+                      <el-dropdown-item command="command">发命令</el-dropdown-item>
                     </el-dropdown-menu>
                   </template>
                 </el-dropdown>
@@ -189,11 +189,9 @@ function onCommand(cmd: string, d: Device) {
 
 <style scoped>
 .toolbar { margin-bottom: 12px; }
-.search { width: 300px; }
+.search { flex: 1; min-width: 180px; max-width: 280px; }
 .bulk { display: flex; align-items: center; gap: 8px; padding: 8px 12px; margin-bottom: 10px; border-radius: 8px; background: var(--el-color-primary-light-9); flex-wrap: wrap; }
-.bulk .el-button + .el-button { margin-left: 0; }
 .health { display: grid; grid-template-columns: 30px 1fr; align-items: center; gap: 0 6px; font-size: 11px; color: var(--el-text-color-secondary); }
 .health :deep(.el-progress__text) { font-size: 11px !important; min-width: 34px; }
 .ops { justify-content: flex-end; gap: 6px; }
-.ops .el-button + .el-button { margin-left: 0; }
 </style>

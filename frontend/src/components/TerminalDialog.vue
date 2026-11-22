@@ -192,12 +192,11 @@ const stateType = computed(() => ({ connecting: "warning", connected: "success",
     </div>
     <template #footer>
       <div class="row">
-        <span class="muted small">以 root 身份运行 · 关闭窗口即结束会话</span>
-        <span class="spacer" />
         <el-button-group>
-          <el-button :icon="ZoomOut" :disabled="fontSize <= 10" @click="fontSize--" />
-          <el-button :icon="ZoomIn" :disabled="fontSize >= 24" @click="fontSize++" />
+          <el-button :icon="ZoomOut" aria-label="缩小字号" :disabled="fontSize <= 10" @click="fontSize--" />
+          <el-button :icon="ZoomIn" aria-label="放大字号" :disabled="fontSize >= 24" @click="fontSize++" />
         </el-button-group>
+        <span class="spacer" />
         <el-button v-if="store.terminalID != null" :icon="VideoCamera" @click="store.screenID = store.terminalID">看屏幕</el-button>
         <el-button :icon="FullScreen" @click="full = !full">{{ full ? "退出全屏" : "全屏" }}</el-button>
         <el-button type="primary" :icon="Refresh" :disabled="state === 'connecting'" @click="connect">重新连接</el-button>

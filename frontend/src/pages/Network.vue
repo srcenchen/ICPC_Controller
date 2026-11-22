@@ -9,9 +9,9 @@ import FleetTable from "@/components/FleetTable.vue";
 import JobsTable from "@/components/JobsTable.vue";
 
 const TYPES = [
-  { value: "DOMAIN-SUFFIX", label: "域名后缀", hint: "acm.example.com 及其所有子域名" },
-  { value: "DOMAIN-KEYWORD", label: "包含关键字", hint: "域名中包含该词即放行" },
-  { value: "DOMAIN", label: "完整域名", hint: "只放行这一个域名" },
+  { value: "DOMAIN-SUFFIX", label: "域名后缀" },
+  { value: "DOMAIN-KEYWORD", label: "包含关键字" },
+  { value: "DOMAIN", label: "完整域名" },
 ];
 
 const rules = ref<NetRule[]>([]);
@@ -79,45 +79,42 @@ onMounted(() => {
 <template>
   <div class="page">
     <div class="page-head">
-      <div><h1>网络管控</h1><p>白名单模式：只有匹配规则的域名可以访问，其余全部拦截。修改规则后点击“应用白名单”才会生效到选手机。</p></div>
+      <h1>网络管控</h1>
+      <div class="actions">
+        <el-button type="danger" plain :icon="Lock" @click="act('apply')">应用白名单</el-button>
+        <el-button :icon="Unlock" @click="act('remove')">解除限制</el-button>
+      </div>
     </div>
     <FleetTable v-if="isCloudAll" height="300px" />
     <div :class="isCloudAll ? 'stack' : 'workspace'">
-      <el-card v-if="!isCloudAll" shadow="never">
-        <template #header><div class="card-title">目标设备</div></template>
-        <TargetPicker v-model:mode="mode" v-model:selected="picked" :devices="store.devices" height="calc(100vh - 470px)" />
+      <el-card v-if="!isCloudAll" shadow="never" class="sticky">
+        <template #header><div class="card-title">目标</div></template>
+        <TargetPicker v-model:mode="mode" v-model:selected="picked" :devices="store.devices" height="calc(100vh - 380px)" />
       </el-card>
       <div class="stack">
         <el-card shadow="never">
           <template #header>
-            <div class="card-title">白名单规则 <el-tag size="small" type="info">{{ rules.length }} 条</el-tag>
+            <div class="card-title">放行规则 ({{ rules.length }})
               <el-tag v-if="snapshot(rules) !== saved" size="small" type="warning">未保存</el-tag>
               <div class="actions">
                 <el-button size="small" @click="showBulk = !showBulk">批量添加</el-button>
-                <el-button size="small" type="primary" :disabled="snapshot(rules) === saved" @click="save()">保存规则</el-button>
+                <el-button size="small" type="primary" :disabled="snapshot(rules) === saved" @click="save()">保存</el-button>
               </div>
             </div>
           </template>
           <div v-if="showBulk" class="bulk">
-            <el-input v-model="bulk" type="textarea" :rows="4" placeholder="每行一个域名，例如：&#10;acm.example.com&#10;docs.oracle.com" />
-            <el-button type="primary" size="small" :disabled="!bulk.trim()" @click="addBulk">添加为“域名后缀”</el-button>
+            <el-input v-model="bulk" type="textarea" :rows="4" aria-label="批量域名" placeholder="acm.example.com&#10;docs.oracle.com" />
+            <el-button type="primary" size="small" :disabled="!bulk.trim()" @click="addBulk">添加</el-button>
           </div>
           <div v-for="(rule, index) in rules" :key="index" class="rule">
-            <el-select v-model="rule.type" style="width: 130px">
-              <el-option v-for="t in TYPES" :key="t.value" :label="t.label" :value="t.value"><span>{{ t.label }}</span> <span class="muted small">{{ t.hint }}</span></el-option>
+            <el-select v-model="rule.type" aria-label="匹配类型" class="rule-type">
+              <el-option v-for="t in TYPES" :key="t.value" :label="t.label" :value="t.value" />
             </el-select>
-            <el-input v-model="rule.value" class="mono" placeholder="例如 acm.example.com" />
-            <el-button :icon="Delete" circle text type="danger" @click="rules.splice(index, 1)" />
+            <el-input v-model="rule.value" class="mono" aria-label="域名规则" placeholder="acm.example.com" />
+            <el-button :icon="Delete" circle text type="danger" aria-label="删除规则" @click="rules.splice(index, 1)" />
           </div>
-          <el-empty v-if="!rules.length" description="还没有规则" :image-size="60" />
+          <el-empty v-if="!rules.length" description="暂无规则" :image-size="60" />
           <el-button :icon="Plus" class="add" @click="rules.push({ type: 'DOMAIN-SUFFIX', value: '' })">添加规则</el-button>
-        </el-card>
-        <el-card shadow="never">
-          <div class="row">
-            <el-button type="danger" size="large" :icon="Lock" @click="act('apply')">应用白名单</el-button>
-            <el-button size="large" :icon="Unlock" @click="act('remove')">解除限制</el-button>
-            <span class="muted small">应用前会自动保存规则</span>
-          </div>
         </el-card>
         <JobsTable v-if="isCloudAll" ref="jobs" />
       </div>
@@ -127,6 +124,7 @@ onMounted(() => {
 
 <style scoped>
 .rule { display: flex; gap: 8px; margin-bottom: 8px; align-items: center; }
+.rule-type { width: 124px; flex: none; }
 .bulk { display: flex; flex-direction: column; gap: 8px; align-items: flex-start; margin-bottom: 12px; }
 .add { width: 100%; border-style: dashed; }
 </style>
