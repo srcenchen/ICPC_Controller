@@ -6,7 +6,6 @@ import (
 	"log"
 	"net"
 	"os"
-	"syscall"
 
 	"ICPCRemoteControl/internal/biz"
 	"ICPCRemoteControl/internal/data"
@@ -57,9 +56,10 @@ func main() {
 		log.Fatal(err)
 	}
 	defer lockFile.Close()
-	if err := syscall.Flock(int(lockFile.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		log.Fatal("database is in use; stop the server before restoring or launching another instance")
+	if err := lockDatabase(lockFile); err != nil {
+		log.Fatalf("stop the server before restoring or launching another instance: cannot lock database: %v", err)
 	}
+	defer unlockDatabase(lockFile)
 	if *restore != "" {
 		if err := data.RestoreBackup(*restore, *dbPath, "data"); err != nil {
 			log.Fatalf("restore failed: %v", err)
