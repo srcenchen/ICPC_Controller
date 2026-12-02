@@ -43,8 +43,8 @@ func (settings *ServerSettings) SetDeployment(cfg DeploymentConfig) error {
 	if cfg.DeviceIDStart < 1 || cfg.DeviceIDStart > 1000000 {
 		return fmt.Errorf("起始设备号须在 1 到 1000000 之间")
 	}
-	if cfg.Mode != "standalone" && len(cfg.Token) < 32 {
-		return fmt.Errorf("连接密钥至少需要 32 个字符")
+	if cfg.Mode != "standalone" && cfg.Token == "" {
+		return fmt.Errorf("请填写连接密钥")
 	}
 	if cfg.Mode == "relay" {
 		if cfg.RoomName == "" || len(cfg.RoomName) > 100 {

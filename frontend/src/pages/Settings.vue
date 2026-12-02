@@ -146,7 +146,7 @@ async function changePassword() {
               </el-form-item>
               <el-form-item v-if="deploy.mode !== 'standalone'" label="连接密钥">
                 <div class="row nowrap" style="width: 100%">
-                  <el-input v-model="deploy.token" class="mono" placeholder="至少 32 字符" show-password />
+                  <el-input v-model="deploy.token" class="mono" placeholder="两端使用相同密钥" show-password />
                   <el-button :icon="Key" @click="genToken">生成</el-button>
                   <el-button :icon="CopyDocument" :disabled="!deploy.token" @click="copyText(deploy.token || '', '密钥已复制')">复制</el-button>
                 </div>

@@ -133,7 +133,7 @@ func (federation *Federation) NodeAuth(next http.Handler) http.Handler {
 		}
 		cfg := federation.settings.GetDeployment()
 		token := strings.TrimPrefix(httpRequest.Header.Get("Authorization"), "Bearer ")
-		if cfg.Mode != "cloud" || len(cfg.Token) < 32 || subtle.ConstantTimeCompare([]byte(token), []byte(cfg.Token)) != 1 {
+		if cfg.Mode != "cloud" || cfg.Token == "" || subtle.ConstantTimeCompare([]byte(token), []byte(cfg.Token)) != 1 {
 			writeJSON(writer, 401, map[string]string{"error": "invalid node credentials"})
 			return
 		}

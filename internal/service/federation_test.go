@@ -84,7 +84,7 @@ func waitFor(test *testing.T, condition func() bool) {
 
 func TestFederationTwoRoomsOverlappingDeviceIDs(test *testing.T) {
 	cloud := testFederation(test)
-	token := strings.Repeat("k", 32)
+	token := "room-key"
 	if err := cloud.settings.SetDeployment(DeploymentConfig{Mode: "cloud", Token: token, DeviceIDStart: 1}); err != nil {
 		test.Fatal(err)
 	}
@@ -137,13 +137,23 @@ func TestRelayRejectsScreensAndCredentials(test *testing.T) {
 		}
 	}
 	cloud := testFederation(test)
-	if err := cloud.settings.SetDeployment(DeploymentConfig{Mode: "cloud", Token: strings.Repeat("s", 32), DeviceIDStart: 1}); err != nil {
+	config := DeploymentConfig{Mode: "cloud", DeviceIDStart: 1}
+	if err := cloud.settings.SetDeployment(config); err == nil {
+		test.Fatal("cloud mode accepted an empty connection key")
+	}
+	config.Token = "short"
+	if err := cloud.settings.SetDeployment(config); err != nil {
 		test.Fatal(err)
 	}
-	recorder := httptest.NewRecorder()
-	cloud.NodeAuth(http.NotFoundHandler()).ServeHTTP(recorder, httptest.NewRequest("GET", "/api/cluster/connect", nil))
-	if recorder.Code != 401 {
-		test.Fatalf("unauthenticated node: %d", recorder.Code)
+	handler := cloud.NodeAuth(http.NotFoundHandler())
+	for _, authorization := range []string{"", "Bearer wrong"} {
+		recorder := httptest.NewRecorder()
+		request := httptest.NewRequest("GET", "/api/cluster/connect", nil)
+		request.Header.Set("Authorization", authorization)
+		handler.ServeHTTP(recorder, request)
+		if recorder.Code != http.StatusUnauthorized {
+			test.Fatalf("unauthenticated node: %d", recorder.Code)
+		}
 	}
 }
 
