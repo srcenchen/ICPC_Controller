@@ -19,7 +19,7 @@ func main() {
 	p2pPort := flag.String("p2p-port", "48080", "本地 P2P 发送端口")
 	dbPath := flag.String("db", "icpc.db", "SQLite 数据库路径")
 	bind := flag.String("bind", "", "mDNS 发布使用的本机 IP（启用 --avahi=true 时必填）")
-	avahi := flag.Bool("avahi", false, "是否启用 avahi mDNS 发布 icpc-server.local（默认关闭；启用时必须用 --bind 指定 IP）")
+	avahi := flag.Bool("avahi", false, "是否通过 mDNS 发布 icpc-server.local（默认关闭；启用时必须用 --bind 指定 IP）")
 	listIfaces := flag.Bool("list-interfaces", false, "列出可用网络接口及其 IP 后退出")
 	hostnamePrefix := flag.String("hostname-prefix", "cwxu-icpc", "选手机主机名前缀（例如 'cwxu-icpc' → 'cwxu-icpc-1'）")
 	restore := flag.String("restore", "", "在服务停止时恢复已验证的备份 ZIP，然后退出")

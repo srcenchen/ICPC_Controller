@@ -89,6 +89,29 @@ const baseURL = ref("");
 const currentPage = computed(() => pages.value.find((p) => p.id === pageID.value) || null);
 const currentItem = computed(() => currentPage.value?.items?.find((it) => it.id === itemID.value) || null);
 
+function parseItemOptions(value?: string): Record<string, unknown> {
+  try {
+    const options = JSON.parse(value || "{}");
+    return options && typeof options === "object" && !Array.isArray(options) ? options : {};
+  } catch {
+    return {};
+  }
+}
+
+const scrollSpeed = computed(() => {
+  const speed = Number(parseItemOptions(draft.value?.extra_json).scroll_speed);
+  return Number.isFinite(speed) && speed > 0 ? speed : 120;
+});
+
+function setScrollSpeed(speed?: number | null) {
+  const item = draft.value;
+  if (!item || item.item_type !== "scrolling_notice" || typeof speed !== "number" || !Number.isFinite(speed) || speed <= 0) return;
+  const options = parseItemOptions(item.extra_json);
+  if (options.scroll_speed === speed) return;
+  item.extra_json = JSON.stringify({ ...options, scroll_speed: speed });
+  dirty.value = true;
+}
+
 function syncBoxes(p: BroadcastPage | null) {
   const next: Record<number, { pos_x: number; pos_y: number; width: number; height: number }> = {};
   (p?.items || []).forEach((it) => {
@@ -243,9 +266,10 @@ async function replaceImage() {
 async function saveItem() {
   if (!draft.value) return;
   const d = draft.value;
-  await run(() => api("/api/broadcast/items/" + d.id, { method: "PUT", json: d }), "元素已保存");
+  const saved = await run(() => api<BroadcastItem>("/api/broadcast/items/" + d.id, { method: "PUT", json: d }), "元素已保存");
+  if (!saved || draft.value !== d) return;
   dirty.value = false;
-  load(pageID.value, d.id);
+  await run(() => load(pageID.value, d.id));
 }
 
 async function deleteItem() {
@@ -609,6 +633,12 @@ function modeName(m?: string) {
             </el-form-item>
             <el-form-item label="字号">
               <el-input v-model="draft.font_size" placeholder="4" @input="dirty = true" />
+            </el-form-item>
+            <el-form-item v-if="draft.item_type === 'scrolling_notice'" label="滚动速度">
+              <div class="row nowrap">
+                <el-input-number :model-value="scrollSpeed" :min="1" :step="5" @update:model-value="setScrollSpeed" />
+                <span class="muted small">像素/秒</span>
+              </div>
             </el-form-item>
             <el-form-item label="文字颜色">
               <div class="row nowrap">

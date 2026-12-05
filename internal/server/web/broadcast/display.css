@@ -23,8 +23,9 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font
 .broadcast-item.countdown{display:flex;align-items:center;justify-content:center;font-variant-numeric:tabular-nums;font-family:monospace}
 
 /* Scrolling notice */
-.broadcast-item.scrolling_notice{overflow:hidden;white-space:nowrap}
-.broadcast-item.scrolling_notice .scroll-text{display:inline-block;position:absolute;white-space:nowrap;will-change:transform}
+.broadcast-item.scrolling_notice{display:flex;align-items:center;overflow:hidden;white-space:nowrap}
+.broadcast-item.scrolling_notice .scroll-track{display:flex;flex:none;will-change:transform}
+.broadcast-item.scrolling_notice .scroll-text{flex:none;padding-right:2em}
 
 /* Alert overlay */
 .broadcast-item.alert{display:flex;flex-direction:column;align-items:center;justify-content:center;z-index:1000}
@@ -37,4 +38,4 @@ html,body{width:100%;height:100%;overflow:hidden;background:#000;color:#fff;font
 @keyframes fadeIn{from{opacity:0}to{opacity:1}}
 @keyframes slideUp{from{transform:translateY(40px);opacity:0}to{transform:translateY(0);opacity:1}}
 @keyframes pulse{0%,100%{transform:scale(1)}50%{transform:scale(1.05)}}
-@keyframes scroll-left{from{transform:translateX(100%)}to{transform:translateX(-100%)}}
+@keyframes scroll-left{from{transform:translateX(0)}to{transform:translateX(var(--scroll-end))}}

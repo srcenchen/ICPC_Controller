@@ -11,6 +11,9 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"path/filepath"
+	"runtime"
+	"strings"
 	"syscall"
 	"time"
 
@@ -24,7 +27,6 @@ var webFS embed.FS
 type Server struct {
 	stopBackground context.CancelFunc
 	httpServer     *http.Server
-	avahiCmd       *exec.Cmd
 	bindIP         string
 	enableAvahi    bool
 }
@@ -270,24 +272,23 @@ func New(cfg Config) *Server {
 // Start begins listening and handles graceful shutdown.
 func (s *Server) Start() error {
 	defer s.stopBackground()
+
+	quit, stopSignals := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
+	defer stopSignals()
 	if s.enableAvahi {
-		go s.startAvahi()
+		defer s.startMDNS()()
 	} else {
-		log.Println("[avahi] disabled (default; use --avahi=true to publish icpc-server.local)")
+		log.Println("[mdns] disabled (default; use --avahi=true to publish icpc-server.local)")
 	}
 
-	quit := make(chan os.Signal, 1)
-	signal.Notify(quit, syscall.SIGINT, syscall.SIGTERM)
-
 	go func() {
-		<-quit
+		<-quit.Done()
 		log.Println("[server] shutting down...")
 		ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 		defer cancel()
 		if err := s.httpServer.Shutdown(ctx); err != nil {
 			log.Printf("[server] shutdown error: %v", err)
 		}
-		s.stopAvahi()
 	}()
 
 	log.Printf("[server] listening on :%s", s.httpServer.Addr[1:])
@@ -298,36 +299,65 @@ func (s *Server) Start() error {
 	return nil
 }
 
-func (s *Server) startAvahi() {
-	path, err := exec.LookPath("avahi-publish")
-	if err != nil {
-		log.Println("[avahi] avahi-publish not found, mDNS publishing disabled")
-		return
+func (s *Server) startMDNS() func() {
+	if s.bindIP == "" {
+		log.Println("[mdns] no bind IP configured")
+		return func() {}
 	}
-
-	ip := s.bindIP
-	if ip == "" {
-		log.Println("[avahi] no bind IP configured, mDNS publishing disabled")
-		return
+	path := findMDNSPublisher()
+	if path == "" {
+		log.Println("[mdns] mdns-publish and avahi-publish not found")
+		return func() {}
 	}
-	log.Printf("[avahi] publishing icpc-server.local on %s via mDNS", ip)
-	s.avahiCmd = exec.Command(path, "-a", "-R", "icpc-server.local", ip)
-	s.avahiCmd.Stdout = log.Writer()
-	s.avahiCmd.Stderr = log.Writer()
-
-	if err := s.avahiCmd.Start(); err != nil {
-		log.Printf("[avahi] failed to start avahi-publish: %v", err)
-		s.avahiCmd = nil
+	log.Printf("[mdns] publishing icpc-server.local on %s using %s", s.bindIP, filepath.Base(path))
+	args := []string{"icpc-server.local", s.bindIP}
+	if name := strings.ToLower(filepath.Base(path)); name == "avahi-publish" || name == "avahi-publish.exe" {
+		args = append([]string{"-a", "-R"}, args...)
+	}
+	cmd := exec.Command(path, args...)
+	cmd.Stdout = log.Writer()
+	cmd.Stderr = log.Writer()
+	if err := cmd.Start(); err != nil {
+		log.Printf("[mdns] failed to start publisher: %v", err)
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if err := cmd.Wait(); err != nil {
+			log.Printf("[mdns] publisher stopped: %v", err)
+		}
+	}()
+	return func() {
+		if cmd.Process.Signal(syscall.SIGTERM) == nil {
+			select {
+			case <-done:
+				return
+			case <-time.After(time.Second):
+			}
+		}
+		_ = cmd.Process.Kill()
+		<-done
 	}
 }
 
-func (s *Server) stopAvahi() {
-	if s.avahiCmd != nil && s.avahiCmd.Process != nil {
-		log.Println("[avahi] stopping avahi-publish")
-		_ = s.avahiCmd.Process.Signal(syscall.SIGTERM)
-		// Avoid zombie avahi-publish
-		go s.avahiCmd.Wait()
+func findMDNSPublisher() string {
+	if executable, err := os.Executable(); err == nil {
+		name := "mdns-publish"
+		if runtime.GOOS == "windows" {
+			name += ".exe"
+		}
+		sibling := filepath.Join(filepath.Dir(executable), name)
+		if info, err := os.Stat(sibling); err == nil && info.Mode().IsRegular() {
+			return sibling
+		}
 	}
+	for _, name := range []string{"mdns-publish", "avahi-publish"} {
+		if path, err := exec.LookPath(name); err == nil {
+			return path
+		}
+	}
+	return ""
 }
 
 // ListInterfaces prints available network interfaces and their IPs for user selection.

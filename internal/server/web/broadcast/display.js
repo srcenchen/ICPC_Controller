@@ -11,6 +11,7 @@ var BroadcastDisplay = (function() {
   var fontLoaded = false;
   var activeFont = null;
   var lockCheckTimer = null;
+  var noticeObservers = [];
 
   // Batched countdown cache
   var countdownCache = { target: null, clientOffset: 0 };
@@ -254,6 +255,7 @@ var BroadcastDisplay = (function() {
 
   function showEmpty() {
     clearTimeout(pageTimer);
+    disconnectNoticeObservers();
     document.getElementById("broadcast-container").innerHTML =
         '<div style="display:flex;align-items:center;justify-content:center;height:100%;color:#888;font-size:24px;">等待广播配置...</div>';
   }
@@ -261,6 +263,7 @@ var BroadcastDisplay = (function() {
   // ---- Page rendering ----
   function renderCurrentPage() {
     if (pages.length === 0) return;
+    disconnectNoticeObservers();
     var page = pages[currentIdx];
     var c = document.getElementById("broadcast-container");
     var pageEl = document.createElement("div");
@@ -388,26 +391,52 @@ var BroadcastDisplay = (function() {
   function pad(n) { return n < 10 ? "0" + n : "" + n; }
 
   // ---- Scrolling notice ----
+  function disconnectNoticeObservers() {
+    noticeObservers.forEach(function(observer) { observer.disconnect(); });
+    noticeObservers = [];
+  }
+
   function renderScrollingNotice(el, it) {
+    if (!it.content || !it.content.trim()) return;
     var extra = {};
-    try { extra = JSON.parse(it.extra_json); } catch(e) {}
-    var speed = extra.scroll_speed || 120;
+    try { extra = JSON.parse(it.extra_json) || {}; } catch(e) {}
+    var speed = Number(extra.scroll_speed);
+    if (!Number.isFinite(speed) || speed <= 0) speed = 120;
+
+    var track = document.createElement("div");
+    track.className = "scroll-track";
     var span = document.createElement("span");
     span.className = "scroll-text";
     span.textContent = it.content;
-    span.style.fontSize = scaleFont(it.font_size);
-    span.style.color = it.font_color;
-    span.style.fontWeight = it.font_weight;
-    el.style.display = "flex";
-    el.style.alignItems = "center";
-    el.style.overflow = "hidden";
-    el.style.whiteSpace = "nowrap";
-    el.appendChild(span);
+    track.appendChild(span);
+    el.appendChild(track);
 
-    // 动态计算滚动动画时间以适配不同长度的通告
+    function updateTrack() {
+      var repeatWidth = span.getBoundingClientRect().width;
+      if (repeatWidth <= 0 || el.clientWidth <= 0) return;
+
+      // Fill the viewport even just before the track wraps to its first copy.
+      var copies = Math.ceil(el.clientWidth / repeatWidth) + 1;
+      while (track.children.length < copies) {
+        var copy = span.cloneNode(true);
+        copy.setAttribute("aria-hidden", "true");
+        track.appendChild(copy);
+      }
+      while (track.children.length > copies) track.lastElementChild.remove();
+
+      track.style.setProperty("--scroll-end", -repeatWidth + "px");
+      track.style.animation = "scroll-left " + (repeatWidth / speed) + "s linear infinite";
+    }
+
     requestAnimationFrame(function() {
-      var duration = (el.offsetWidth + span.offsetWidth) / speed;
-      span.style.animation = "scroll-left " + duration + "s linear infinite";
+      if (!el.closest(".broadcast-page.active")) return;
+      updateTrack();
+      if (typeof ResizeObserver === "function") {
+        var observer = new ResizeObserver(updateTrack);
+        observer.observe(el);
+        observer.observe(span);
+        noticeObservers.push(observer);
+      }
     });
   }
 
