@@ -13,6 +13,8 @@ const nonce = ref(0);
 const failed = ref(false);
 const box = ref<HTMLElement | null>(null);
 const imgRef = ref<HTMLImageElement | null>(null);
+const inView = ref(false);
+const foreground = ref(false);
 
 function releaseStream() {
   if (imgRef.value) imgRef.value.src = BLANK;
@@ -35,11 +37,28 @@ const currentIndex = computed(() => (store.screenID == null ? -1 : onlineIDs.val
 const src = computed(() =>
   store.screenID == null ? BLANK : screenStreamURL(store.roomID, store.screenID, hd.value) + "&_n=" + nonce.value,
 );
+const streaming = computed(() => open.value && inView.value && foreground.value);
 
-watch([() => store.screenID, hd], () => {
+watch([() => store.screenID, () => store.roomID, hd], () => {
   releaseStream();
   failed.value = false;
 });
+
+watch(box, (element, _, onCleanup) => {
+  inView.value = false;
+  if (!element) return;
+  const observer = new IntersectionObserver(([entry]) => {
+    if (box.value !== element) return;
+    inView.value = entry.isIntersecting && entry.intersectionRect.width > 0 && entry.intersectionRect.height > 0;
+  }, { threshold: [0, 0.001] });
+  observer.observe(element);
+  onCleanup(() => observer.disconnect());
+});
+
+watch(streaming, (active) => {
+  if (!active) releaseStream();
+  failed.value = false;
+}, { flush: "sync" });
 
 function step(delta: number) {
   const list = onlineIDs.value;
@@ -72,10 +91,19 @@ function onKey(e: KeyboardEvent) {
   if (e.key === "ArrowRight") step(1);
 }
 
-onMounted(() => window.addEventListener("keydown", onKey));
+function updateVisibility() {
+  foreground.value = document.visibilityState === "visible";
+}
+
+onMounted(() => {
+  window.addEventListener("keydown", onKey);
+  document.addEventListener("visibilitychange", updateVisibility);
+  updateVisibility();
+});
 onBeforeUnmount(() => {
   releaseStream();
   window.removeEventListener("keydown", onKey);
+  document.removeEventListener("visibilitychange", updateVisibility);
 });
 </script>
 
@@ -100,8 +128,8 @@ onBeforeUnmount(() => {
       </div>
     </template>
     <div ref="box" class="stage">
-      <img v-if="open" ref="imgRef" :key="src" :src="src" alt="" @error="failed = true" @load="failed = false" />
-      <div v-if="failed" class="overlay">
+      <img v-if="streaming" ref="imgRef" :key="src" :src="src" alt="" @error="failed = true" @load="failed = false" />
+      <div v-if="streaming && failed" class="overlay">
         <div>画面暂不可用（设备离线或未开启屏幕采集）</div>
         <el-button size="small" :icon="Refresh" style="margin-top: 8px" @click="reconnect">重试</el-button>
       </div>

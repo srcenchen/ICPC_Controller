@@ -1,5 +1,3 @@
-import { sleep } from "./utils";
-
 /**
  * FramePool limits how many screen snapshot requests are in flight at once.
  *
@@ -27,18 +25,23 @@ export class FramePool {
   }
 
   async acquire(signal?: AbortSignal) {
+    signal?.throwIfAborted();
     if (this.active < this.limit) {
       this.active++;
       return;
     }
     await new Promise<void>((resolve, reject) => {
-      const entry = () => resolve();
-      this.waiters.push(entry);
-      signal?.addEventListener("abort", () => {
+      const onAbort = () => {
         const index = this.waiters.indexOf(entry);
         if (index >= 0) this.waiters.splice(index, 1);
-        reject(new DOMException("aborted", "AbortError"));
-      }, { once: true });
+        reject(signal?.reason);
+      };
+      const entry = () => {
+        signal?.removeEventListener("abort", onAbort);
+        resolve();
+      };
+      this.waiters.push(entry);
+      signal?.addEventListener("abort", onAbort, { once: true });
     });
   }
 
@@ -47,7 +50,6 @@ export class FramePool {
     this.drain();
   }
 }
-
 export const framePool = new FramePool(4);
 
 /** fetchFrame downloads one JPEG and returns an object URL (caller revokes). */
@@ -58,9 +60,11 @@ export async function fetchFrame(url: string, signal: AbortSignal, timeoutMs = 8
   const onAbort = () => timeout.abort();
   signal.addEventListener("abort", onAbort, { once: true });
   try {
+    signal.throwIfAborted();
     const response = await fetch(url, { signal: timeout.signal, credentials: "same-origin", cache: "no-store" });
     if (!response.ok) throw new Error(response.status === 404 ? "设备不存在" : "画面不可用");
     const blob = await response.blob();
+    signal.throwIfAborted();
     if (!blob.size) throw new Error("空画面");
     return URL.createObjectURL(blob);
   } finally {
@@ -69,5 +73,3 @@ export async function fetchFrame(url: string, signal: AbortSignal, timeoutMs = 8
     framePool.release();
   }
 }
-
-export { sleep };
