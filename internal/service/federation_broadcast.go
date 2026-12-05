@@ -332,12 +332,9 @@ func (federation *Federation) applyBroadcast(ctx context.Context, config Deploym
 	if active := publication.Snapshot.Config["active_font"]; active != "" && !assets["/broadcast/fonts/"+active] {
 		return fail(400, fmt.Errorf("当前字体缺少校验清单"))
 	}
-	baseURL, err := federation.broadcast.repo.GetConfig("base_url")
+	baseURL, err := broadcastBaseURL(federation.broadcast.repo)
 	if err != nil {
 		return fail(500, err)
-	}
-	if baseURL == "" {
-		baseURL = "http://icpc-server.local:8082"
 	}
 	if publication.Action == "start" {
 		parsed, err := url.Parse(baseURL)
@@ -378,7 +375,7 @@ func (federation *Federation) applyBroadcast(ctx context.Context, config Deploym
 		} else {
 			command := ""
 			if publication.Action == "start" {
-				address := strings.TrimRight(baseURL, "/") + "/broadcast/" + publication.Mode
+				address := baseURL + "/broadcast/" + publication.Mode
 				command = "full-firefox kill; full-firefox '" + strings.ReplaceAll(address, "'", "'\"'\"'") + "'"
 			} else if publication.Action == "stop" {
 				command = "full-firefox kill"

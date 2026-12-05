@@ -16,9 +16,10 @@ import (
 )
 
 const (
-	broadcastDataDir = "data/broadcast"
-	maxFontSize      = 10 << 20 // 10 MB
-	maxImageSize     = 20 << 20 // 20 MB
+	broadcastDataDir        = "data/broadcast"
+	defaultBroadcastBaseURL = "http://icpc-server.local:8080"
+	maxFontSize             = 10 << 20 // 10 MB
+	maxImageSize            = 20 << 20 // 20 MB
 )
 
 var allowedFontExts = map[string]string{
@@ -394,15 +395,24 @@ func (h *BroadcastHandler) UploadImage(w http.ResponseWriter, r *http.Request) {
 
 // ---- Config ----
 
+func broadcastBaseURL(repo *data.BroadcastRepo) (string, error) {
+	if repo == nil {
+		return defaultBroadcastBaseURL, nil
+	}
+	baseURL, err := repo.GetConfig("base_url")
+	baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
+	if baseURL == "" {
+		baseURL = defaultBroadcastBaseURL
+	}
+	return baseURL, err
+}
+
 func (h *BroadcastHandler) GetConfig(w http.ResponseWriter, r *http.Request) {
 	activeFont, _ := h.repo.GetConfig("active_font")
 	countdownTarget, _ := h.repo.GetConfig("countdown_target")
-	baseURL, _ := h.repo.GetConfig("base_url")
+	baseURL, _ := broadcastBaseURL(h.repo)
 	refWidth, _ := h.repo.GetConfig("reference_width")
 	pushedState, _ := h.repo.GetConfig("pushed_state")
-	if baseURL == "" {
-		baseURL = "http://icpc-server.local:8082"
-	}
 	if refWidth == "" {
 		refWidth = "1280"
 	}

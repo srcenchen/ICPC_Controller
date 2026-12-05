@@ -383,10 +383,7 @@ func (h *TCPHandler) Handle(conn net.Conn) {
 				continue
 			}
 			pushedState, _ := h.broadcastRepo.GetConfig("pushed_state")
-			baseURL, _ := h.broadcastRepo.GetConfig("base_url")
-			if baseURL == "" {
-				baseURL = "http://icpc-server.local:8082"
-			}
+			baseURL, _ := broadcastBaseURL(h.broadcastRepo)
 			cmd := ""
 			if pushedState != "" {
 				cmd = fmt.Sprintf("full-firefox %s/broadcast/%s", baseURL, pushedState)

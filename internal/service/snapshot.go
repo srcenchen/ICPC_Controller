@@ -558,14 +558,7 @@ func (m *SnapshotManager) executeBroadcast(payload SnapshotPayload, deviceID int
 	case "stop":
 		command = "full-firefox kill"
 	case "start":
-		baseURL := ""
-		if m.broadcastRepo != nil {
-			baseURL, _ = m.broadcastRepo.GetConfig("base_url")
-		}
-		baseURL = strings.TrimRight(strings.TrimSpace(baseURL), "/")
-		if baseURL == "" {
-			baseURL = "http://icpc-server.local:8080"
-		}
+		baseURL, _ := broadcastBaseURL(m.broadcastRepo)
 		if !validBroadcastMode(mode) {
 			mode = "before"
 		}

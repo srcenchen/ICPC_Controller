@@ -241,6 +241,6 @@ type BroadcastQueryResponse struct {
 	Type          string `json:"type"` // "query_broadcast_response"
 	CorrelationID string `json:"correlation_id,omitempty"`
 	PushedState   string `json:"pushed_state"` // e.g. "before", "contesting", "after", or ""
-	BaseURL       string `json:"base_url"`     // e.g. "http://icpc-server.local:8082"
-	Command       string `json:"command"`      // e.g. "full-firefox http://icpc-server.local:8082/broadcast/before"
+	BaseURL       string `json:"base_url"`     // e.g. "http://icpc-server.local:8080"
+	Command       string `json:"command"`      // e.g. "full-firefox http://icpc-server.local:8080/broadcast/before"
 }
