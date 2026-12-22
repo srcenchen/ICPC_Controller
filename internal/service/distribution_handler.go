@@ -39,26 +39,28 @@ func (h *DistributionHandler) UploadFile(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, http.StatusConflict, map[string]string{"error": "分发中不可覆盖文件"})
 		return
 	}
-	// Parse up to 10MB in memory, rest goes to disk temp files automatically
-	err := r.ParseMultipartForm(10 << 20)
+	// Stream straight to the atomic staging file. ParseMultipartForm would
+	// first spool large uploads to a second copy in /tmp.
+	reader, err := r.MultipartReader()
 	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "failed to parse multipart form"})
+		writeJSON(w, 400, map[string]string{"error": "请使用 multipart 上传文件"})
 		return
 	}
-
-	file, header, err := r.FormFile("file")
-	defer r.MultipartForm.RemoveAll()
-	if err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "no file found in request"})
+	file, err := reader.NextPart()
+	for err == nil && file.FormName() != "file" {
+		file, err = reader.NextPart()
+	}
+	if err != nil || file.FileName() == "" {
+		writeJSON(w, 400, map[string]string{"error": "缺少上传文件"})
 		return
 	}
 	defer file.Close()
-
-	destPath := filepath.Join(h.mgr.uploadDir, filepath.Base(header.Filename))
-	if strings.HasPrefix(filepath.Base(header.Filename), ".") {
-		writeJSON(w, 400, map[string]string{"error": "不支持隐藏文件名"})
+	name := filepath.Base(file.FileName())
+	if strings.HasPrefix(name, ".") || name == "/" {
+		writeJSON(w, 400, map[string]string{"error": "无效的文件名"})
 		return
 	}
+	destPath := filepath.Join(h.mgr.uploadDir, name)
 	out, err := os.CreateTemp(h.mgr.uploadDir, ".upload-*")
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to create target file"})
@@ -67,7 +69,7 @@ func (h *DistributionHandler) UploadFile(w http.ResponseWriter, r *http.Request)
 	defer out.Close()
 	defer os.Remove(out.Name())
 
-	_, err = io.Copy(out, file)
+	size, err := io.Copy(out, file)
 	if err != nil {
 		writeJSON(w, http.StatusInternalServerError, map[string]string{"error": "failed to write file content"})
 		return
@@ -85,8 +87,8 @@ func (h *DistributionHandler) UploadFile(w http.ResponseWriter, r *http.Request)
 		writeJSON(w, 500, map[string]string{"error": err.Error()})
 		return
 	}
-	log.Printf("[dist-upload] successfully uploaded: %s (%d bytes)", header.Filename, header.Size)
-	writeJSON(w, http.StatusOK, map[string]string{"message": "upload successful", "filename": header.Filename})
+	log.Printf("[dist-upload] successfully uploaded: %s (%d bytes)", name, size)
+	writeJSON(w, http.StatusOK, map[string]string{"message": "upload successful", "filename": name})
 }
 
 // DeleteFiles deletes selected files (POST /api/distribution/delete)
@@ -121,11 +123,13 @@ func (h *DistributionHandler) ClearFiles(w http.ResponseWriter, r *http.Request)
 // StartTask triggers file distribution to client targets (POST /api/distribution/start)
 func (h *DistributionHandler) StartTask(w http.ResponseWriter, r *http.Request) {
 	var body struct {
-		Files     []string `json:"files"`
-		SaveDir   string   `json:"save_dir"`
-		TargetIDs []int    `json:"target_ids"` // empty = broadcast to all online
-		ServerIP  string   `json:"server_ip"`
-		PostCmd   string   `json:"post_cmd"`
+		Files      []string          `json:"files"`
+		SaveDir    string            `json:"save_dir"`
+		TargetIDs  []int             `json:"target_ids"`
+		OnlineOnly bool              `json:"online_only"`
+		Expected   map[string]string `json:"expected_hashes"`
+		ServerIP   string            `json:"server_ip"`
+		PostCmd    string            `json:"post_cmd"`
 	}
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": "invalid request body"})
@@ -140,7 +144,14 @@ func (h *DistributionHandler) StartTask(w http.ResponseWriter, r *http.Request) 
 		return out
 	}
 
-	task, err := h.mgr.StartTask(body.Files, body.SaveDir, body.TargetIDs, body.ServerIP, body.PostCmd)
+	if body.OnlineOnly {
+		body.TargetIDs = h.mgr.hub.OnlineIDs()
+		if len(body.TargetIDs) == 0 {
+			writeJSON(w, 400, map[string]string{"error": "当前没有在线设备"})
+			return
+		}
+	}
+	task, err := h.mgr.startTask(body.Files, body.SaveDir, body.TargetIDs, body.ServerIP, body.PostCmd, body.Expected)
 	if err != nil {
 		if len(body.TargetIDs) == 0 && h.snapshots != nil && strings.Contains(err.Error(), "没有可分发的设备") && cloudSnapshotFromContext(r.Context()) != nil {
 			h.snapshots.RecordLocalContext(r.Context(), "distribute", "分发文件："+snippet(strings.Join(body.Files, ", "), 80), SnapshotPayload{Files: filesPayload(), SaveDir: body.SaveDir, PostCmd: body.PostCmd}, nil)
@@ -150,7 +161,7 @@ func (h *DistributionHandler) StartTask(w http.ResponseWriter, r *http.Request) 
 		writeJSON(w, http.StatusBadRequest, map[string]string{"error": err.Error()})
 		return
 	}
-	if len(body.TargetIDs) == 0 && h.snapshots != nil {
+	if (body.OnlineOnly || len(body.TargetIDs) == 0) && h.snapshots != nil {
 		h.snapshots.RecordLocalContext(r.Context(), "distribute", "分发文件："+snippet(strings.Join(body.Files, ", "), 80), SnapshotPayload{Files: filesPayload(), SaveDir: body.SaveDir, PostCmd: body.PostCmd}, task.TargetIDs)
 	}
 

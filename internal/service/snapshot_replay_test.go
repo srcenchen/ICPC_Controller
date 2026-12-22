@@ -346,15 +346,15 @@ func TestFleetScheduleJoinerIsExecutedOnce(test *testing.T) {
 	if err := power.RunSchedule(list[0]); err != nil {
 		test.Fatal(err)
 	}
-	if got := first.collectCommands(test, "shutdown now", time.Second); got != 1 {
+	if got := first.collectCommands(test, "systemctl poweroff -f", time.Second); got != 1 {
 		test.Fatalf("device online at creation received shutdown %d times", got)
 	}
-	if got := second.collectCommands(test, "shutdown now", time.Second); got != 1 {
+	if got := second.collectCommands(test, "systemctl poweroff -f", time.Second); got != 1 {
 		test.Fatalf("joiner received shutdown %d times", got)
 	}
 	manager.ReplayToDevice(1)
 	manager.ReplayToDevice(2)
-	if got := first.collectCommands(test, "shutdown now", 200*time.Millisecond) + second.collectCommands(test, "shutdown now", 200*time.Millisecond); got != 0 {
+	if got := first.collectCommands(test, "systemctl poweroff -f", 200*time.Millisecond) + second.collectCommands(test, "systemctl poweroff -f", 200*time.Millisecond); got != 0 {
 		test.Fatalf("schedule ran again after it was applied: %d", got)
 	}
 	if err := federation.db.QueryRow(`SELECT COUNT(*) FROM power_schedules`).Scan(&schedules); err != nil || schedules != 1 {

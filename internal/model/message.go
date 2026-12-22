@@ -5,6 +5,7 @@ import "encoding/json"
 // ---- Client -> Server ----
 
 type RegisterRequest struct {
+	DesktopUI   bool   `json:"desktop_ui,omitempty"`
 	IdentityKey string `json:"identity_key,omitempty"`
 	Type        string `json:"type"`
 	AssignedID  *int   `json:"assigned_id,omitempty"`
@@ -103,10 +104,24 @@ type HealthEvent struct {
 
 // ---- Server -> Client ----
 
+type NumberRequest struct {
+	Type   string `json:"type"`
+	Number int    `json:"number"`
+}
+
+type DesktopMessage struct {
+	Type    string `json:"type"`
+	Text    string `json:"text,omitempty"`
+	Visible bool   `json:"visible"`
+}
+
 type RegisterResponse struct {
-	Type           string `json:"type"`
-	AssignedID     int    `json:"assigned_id"`
-	HostnamePrefix string `json:"hostname_prefix,omitempty"`
+	ManualNumbering bool   `json:"manual_numbering,omitempty"`
+	ShowNumber      bool   `json:"show_number,omitempty"`
+	Error           string `json:"error,omitempty"`
+	Type            string `json:"type"`
+	AssignedID      int    `json:"assigned_id"`
+	HostnamePrefix  string `json:"hostname_prefix,omitempty"`
 }
 
 type ExecuteMessage struct {

@@ -28,6 +28,9 @@ func NewConnPool(maxPerConn int) *ConnPool {
 
 // GetConn 借出连接
 func (cp *ConnPool) GetConn(addr string) (net.Conn, error) {
+	return cp.GetConnTimeout(addr, cp.dialTimeout)
+}
+func (cp *ConnPool) GetConnTimeout(addr string, timeout time.Duration) (net.Conn, error) {
 	cp.mu.Lock()
 	if cp.closed {
 		cp.mu.Unlock()
@@ -44,7 +47,7 @@ func (cp *ConnPool) GetConn(addr string) (net.Conn, error) {
 	case conn := <-ch:
 		return conn, nil
 	default:
-		conn, err := net.DialTimeout("tcp", addr, cp.dialTimeout)
+		conn, err := net.DialTimeout("tcp", addr, timeout)
 		if err != nil {
 			return nil, err
 		}

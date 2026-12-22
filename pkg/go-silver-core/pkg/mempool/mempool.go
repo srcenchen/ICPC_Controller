@@ -7,14 +7,14 @@ type MemPool struct {
 }
 
 func NewMemPool(size int64) *MemPool {
-	poolCount := 50
+	poolCount := 24
 	m := &MemPool{
 		size: size,
 		ch:   make(chan *[]byte, poolCount),
 	}
+	// Reserve slots, allocate the backing memory only on first use.
 	for i := 0; i < poolCount; i++ {
-		t := make([]byte, size)
-		m.ch <- &t
+		m.ch <- nil
 	}
 	return m
 }
@@ -26,6 +26,10 @@ func (mp *MemPool) Get(size int64) *[]byte {
 		return &t
 	}
 	t := <-mp.ch
+	if t == nil {
+		buf := make([]byte, mp.size)
+		t = &buf
+	}
 	p := (*t)[:size]
 	return &p
 }

@@ -89,6 +89,7 @@ type DistributionManager struct {
 	taskMu          sync.Mutex
 	persistMu       sync.Mutex
 	fileMu          sync.Mutex
+	lastEvent       time.Time
 	lastPersist     time.Time
 	lastPersistTask string
 	transferPort    string
@@ -103,7 +104,7 @@ func NewDistributionManager(hub *biz.Hub, uploadDir string) *DistributionManager
 	_ = os.MkdirAll(uploadDir, 0755)
 	mode := os.Getenv("ICPC_P2P_PEER_MODE")
 	if mode == "" {
-		mode = "all"
+		mode = "subnet"
 	}
 	gosilver.SetPeerSelectMode(mode)
 	manager := &DistributionManager{uploadDir: uploadDir, hub: hub, fileTimeout: 30 * time.Minute, stallTimeout: 3 * time.Minute, transferPort: "48080"}
@@ -153,6 +154,13 @@ func (mgr *DistributionManager) IsRunning() bool {
 }
 func (mgr *DistributionManager) publish(task *DistributeTask, event string) {
 	mgr.persistMu.Lock()
+	// Progress reports arrive per device. Limit serialization and fan-out of
+	// the full room to four updates/s, always flushing the terminal state.
+	if event == "distribute_progress_update" && mgr.lastPersistTask == task.TaskID && time.Since(mgr.lastEvent) < 250*time.Millisecond {
+		mgr.persistMu.Unlock()
+		return
+	}
+	mgr.lastEvent = time.Now()
 	raw, err := json.Marshal(task)
 	if err == nil && (event == "distribute_task_finished" || task.TaskID != mgr.lastPersistTask || time.Since(mgr.lastPersist) > 2*time.Second) {
 		if os.WriteFile(mgr.statePath()+".tmp", raw, 0600) == nil {
@@ -162,7 +170,9 @@ func (mgr *DistributionManager) publish(task *DistributeTask, event string) {
 		mgr.lastPersistTask = task.TaskID
 	}
 	mgr.persistMu.Unlock()
-	mgr.hub.BroadcastAdminEvent(event, task)
+	if err == nil {
+		mgr.hub.BroadcastAdminEvent(event, json.RawMessage(raw))
+	}
 }
 
 func (mgr *DistributionManager) GetActiveTaskSnapshot() map[string]interface{} {
@@ -241,6 +251,10 @@ func fileSHA256(path string) (string, error) {
 }
 
 func (mgr *DistributionManager) StartTask(files []string, saveDir string, targetIDs []int, serverIP, postCmd string) (*DistributeTask, error) {
+	return mgr.startTask(files, saveDir, targetIDs, serverIP, postCmd, nil)
+}
+
+func (mgr *DistributionManager) startTask(files []string, saveDir string, targetIDs []int, serverIP, postCmd string, expected map[string]string) (*DistributeTask, error) {
 	mgr.fileMu.Lock()
 	defer mgr.fileMu.Unlock()
 	mgr.taskMu.Lock()
@@ -291,6 +305,11 @@ func (mgr *DistributionManager) StartTask(files []string, saveDir string, target
 		digest, err := fileSHA256(filepath.Join(mgr.uploadDir, name))
 		if err != nil {
 			return nil, err
+		}
+		// A concurrent local upload between caching and starting a cloud
+		// request must never silently replace a verified release.
+		if len(expected) != 0 && expected[name] != digest {
+			return nil, fmt.Errorf("源文件已变更：%s，请重新分发", name)
 		}
 		task.Files = append(task.Files, name)
 		task.Hashes[name] = digest
@@ -380,12 +399,18 @@ func (mgr *DistributionManager) HandleProgressReport(msg model.DistributeProgres
 
 func (task *DistributeTask) sendLocked(mgr *DistributionManager, progress *ClientProgress) {
 	progress.Attempts++
+	progress.Downloaded, progress.Percentage, progress.SpeedMbps = 0, 0, 0
 	progress.TransferID = uuid.NewString()
 	progress.Status, progress.Error = "downloading", ""
 	progress.UpdatedAt = time.Now().Format(time.RFC3339Nano)
 	serverIP := task.ServerIP
 	if serverIP == "" {
-		serverIP = getOutboundIP()
+		if peer := mgr.hub.GetClient(progress.DeviceID); peer != nil && peer.Conn != nil {
+			serverIP, _, _ = net.SplitHostPort(peer.Conn.LocalAddr().String())
+		}
+		if serverIP == "" {
+			serverIP = getOutboundIP()
+		}
 	}
 	postCmd := ""
 	if task.ActiveIdx == len(task.Files)-1 {
@@ -450,7 +475,7 @@ func (task *DistributeTask) run(mgr *DistributionManager) {
 		mgr.publish(task, "distribute_progress_update")
 		deadline := time.Now().Add(mgr.fileTimeout)
 		for {
-			time.Sleep(time.Second)
+			time.Sleep(250 * time.Millisecond)
 			task.mu.Lock()
 			if task.Status != "running" {
 				task.mu.Unlock()
@@ -463,11 +488,11 @@ func (task *DistributeTask) run(mgr *DistributionManager) {
 				}
 				complete = false
 				updated, _ := time.Parse(time.RFC3339Nano, progress.UpdatedAt)
-				if time.Since(updated) > mgr.stallTimeout {
+				if progress.Status != "failed" && time.Since(updated) > mgr.stallTimeout {
 					progress.Status = "stalled"
 					progress.Error = "长时间无有效进度；请确认客户端已升级"
 				}
-				if progress.Attempts < 3 && time.Since(updated) >= 10*time.Second && (progress.Status == "failed" || progress.Status == "stalled" || progress.Status == "cancelled") {
+				if progress.Attempts < 3 && time.Since(updated) >= time.Duration(progress.Attempts)*2*time.Second && (progress.Status == "failed" || progress.Status == "stalled" || progress.Status == "cancelled") {
 					task.sendLocked(mgr, progress)
 				}
 				if progress.Attempts < 3 || progress.Status == "downloading" || progress.Status == "verifying" || progress.Status == "executing" {

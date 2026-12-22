@@ -24,7 +24,7 @@ const (
 
 // Commands used for scheduled power actions (mirror the built-in presets).
 const (
-	shutdownCommand = "shutdown now"
+	shutdownCommand = "systemctl poweroff -f"
 	rebootCommand   = "reboot"
 )
 

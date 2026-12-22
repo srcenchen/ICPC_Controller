@@ -159,6 +159,9 @@ func getWatermarkData() (string, string, string, string) {
 	state.mu.Lock()
 	defer state.mu.Unlock()
 
+	if state.numberPending {
+		return fmt.Sprintf("主机: %s", state.hostname), "IP: " + state.ipAddr, fmt.Sprintf("临时编号: %d", state.assignedID), "待登记"
+	}
 	status := "在线"
 	if state.sender == nil {
 		status = "离线"

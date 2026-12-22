@@ -2,9 +2,9 @@
 import { computed, onBeforeUnmount, onMounted, ref, watch } from "vue";
 import { UploadFilled, Delete, VideoPause, RefreshRight, Back, CaretRight, Search } from "@element-plus/icons-vue";
 import type { UploadFile } from "element-plus";
-import { api, apiPath } from "@/lib/api";
+import { api } from "@/lib/api";
 import { store, isCloudAll, onAdmin, run, toast, confirmAction, takePendingTargets, queueFleet, onlineDevices } from "@/lib/store";
-import { formatBytes, matchDevice, statusLabel, statusType } from "@/lib/utils";
+import { deviceKey, formatBytes, matchDevice, statusLabel, statusType } from "@/lib/utils";
 import type { DistFile, DistributeTask } from "@/lib/types";
 import TargetPicker from "@/components/TargetPicker.vue";
 import FleetTable from "@/components/FleetTable.vue";
@@ -15,6 +15,13 @@ const ISSUES = new Set(["failed", "stalled", "cancelled"]);
 
 const DEFAULT_SAVE_DIR = "/home/cwxu/桌面";
 const files = ref<DistFile[]>([]);
+const library = ref<"cloud" | "room">("cloud");
+const cloudFiles = computed(() => isCloudAll.value || (!!store.roomID && library.value === "cloud"));
+watch(library, () => {
+  files.value = [];
+  pickedFiles.value = [];
+  loadFiles();
+});
 const pickedFiles = ref<string[]>([]);
 const task = ref<DistributeTask | null>(null);
 const saveDir = ref(localStorage.getItem("icpc-dist-save-dir") || DEFAULT_SAVE_DIR);
@@ -47,14 +54,14 @@ const issueCount = computed(() => progresses.value.filter((p) => ISSUES.has(p.st
 const totalSize = computed(() => files.value.filter((f) => pickedFiles.value.includes(f.name)).reduce((s, f) => s + f.size, 0));
 
 async function loadFiles() {
-  files.value = (await api<DistFile[]>("/api/distribution/files").catch(() => [])) || [];
+  files.value = (await api<DistFile[]>("/api/distribution/files", { cloudLocal: cloudFiles.value }).catch(() => [])) || [];
   pickedFiles.value = pickedFiles.value.filter((n) => files.value.some((f) => f.name === n));
 }
 async function loadTask() {
   if (isCloudAll.value) return;
   const next = await api<DistributeTask>("/api/distribution/status").catch(() => null);
   task.value = next;
-  if (next?.suggested_ip && !serverIP.value) serverIP.value = next.suggested_ip;
+
 }
 
 function onUploaded(_: unknown, file: UploadFile) {
@@ -75,8 +82,8 @@ function onUploadError(err: Error, file: UploadFile) {
 
 async function removeFiles() {
   if (!pickedFiles.value.length) return;
-  if (!(await confirmAction(`从文件库删除 ${pickedFiles.value.length} 个文件？已发到选手机上的副本不受影响。`, { danger: true, confirmText: "删除" }))) return;
-  await run(() => api("/api/distribution/delete", { json: { filenames: pickedFiles.value } }), "已删除");
+  if (!(await confirmAction(`从${cloudFiles.value ? "云端文件库" : "机房文件库"}删除 ${pickedFiles.value.length} 个文件？已发到选手机上的副本不受影响。`, { danger: true, confirmText: "删除" }))) return;
+  await run(() => api("/api/distribution/delete", { cloudLocal: cloudFiles.value, json: { filenames: pickedFiles.value } }), "已删除");
   pickedFiles.value = [];
   loadFiles();
 }
@@ -84,18 +91,21 @@ async function removeFiles() {
 async function start() {
   if (!pickedFiles.value.length) return toast("请先勾选要分发的文件", "warning");
   if (!saveDir.value.trim().startsWith("/")) return toast("保存目录必须是绝对路径", "warning");
-  if (isCloudAll.value) {
-    if (!store.fleet.length) return toast("请先勾选设备", "warning");
-    if (!(await confirmAction(`向 ${store.fleet.length} 台设备分发 ${pickedFiles.value.length} 个文件？`))) return;
-    await run(() => queueFleet(store.fleet, "distribute", { files: pickedFiles.value, save_dir: saveDir.value, post_cmd: postCmd.value }), "已加入队列");
+  const ids = mode.value === "picked" ? picked.value : onlineDevices.value.map(d => d.assigned_id);
+  if (cloudFiles.value) {
+    const selection = isCloudAll.value ? [...store.fleet] : ids.map(id => deviceKey(store.roomID, id));
+    if (!selection.length) return toast("请先勾选设备", "warning");
+    if (!(await confirmAction(`向 ${selection.length} 台设备分发 ${pickedFiles.value.length} 个文件？`))) return;
+    starting.value = true;
+    await run(() => queueFleet(selection, "distribute", { files: pickedFiles.value, save_dir: saveDir.value, post_cmd: postCmd.value }), "已加入队列");
+    starting.value = false;
     jobs.value?.load();
     return;
   }
-  const ids = mode.value === "picked" ? picked.value : [];
   if (mode.value === "picked" && !ids.length) return toast("请勾选设备，或切换为“全部在线”", "warning");
   if (mode.value === "online" && !onlineDevices.value.length) return toast("当前没有在线设备", "warning");
   starting.value = true;
-  await run(() => api("/api/distribution/start", { json: { files: pickedFiles.value, save_dir: saveDir.value.trim(), post_cmd: postCmd.value, server_ip: serverIP.value.trim(), target_ids: ids } }), "分发已开始");
+  await run(() => api("/api/distribution/start", { json: { files: pickedFiles.value, save_dir: saveDir.value.trim(), post_cmd: postCmd.value, server_ip: serverIP.value.trim(), target_ids: ids, online_only: mode.value === "online" } }), "分发已开始");
   starting.value = false;
   loadTask();
 }
@@ -131,6 +141,9 @@ onMounted(() => {
 });
 // Fallback polling while running, in case progress events are sparse.
 let poll = 0;
+const roomPoll = store.roomID ? window.setInterval(() => {
+  if (document.visibilityState === "visible" && !active.value) loadTask();
+}, 4000) : 0;
 watch(() => task.value?.status, (s) => {
   clearInterval(poll);
   if (s === "running") poll = window.setInterval(loadTask, 2000);
@@ -138,6 +151,7 @@ watch(() => task.value?.status, (s) => {
 onBeforeUnmount(() => {
   off?.();
   clearTimeout(timer);
+  clearInterval(roomPoll);
   clearInterval(poll);
 });
 
@@ -214,17 +228,22 @@ function nameOf(id: number) {
         <div class="stack">
           <el-card shadow="never">
             <template #header>
-              <div class="card-title">文件
+              <div class="card-title">
+                <el-radio-group v-if="store.roomID" v-model="library" size="small">
+                  <el-radio-button value="cloud">云端文件库</el-radio-button>
+                  <el-radio-button value="room">机房缓存</el-radio-button>
+                </el-radio-group>
+                <span v-else>文件</span>
                 <div class="actions">
                   <span v-if="pickedFiles.length" class="muted small">已选 {{ pickedFiles.length }} 个 · {{ formatBytes(totalSize) }}</span>
                   <el-button size="small" type="danger" plain :icon="Delete" :disabled="!pickedFiles.length" @click="removeFiles">删除选中</el-button>
                 </div>
               </div>
             </template>
-            <el-upload
+            <el-upload v-if="!store.roomID || cloudFiles"
               drag
               multiple
-              :action="apiPath('/api/distribution/upload')"
+              action="/api/distribution/upload"
               name="file"
               with-credentials
               :show-file-list="true"
@@ -266,7 +285,7 @@ function nameOf(id: number) {
                   </div>
                 </div>
               </el-form-item>
-              <el-form-item v-if="!isCloudAll" label="服务端 IP">
+              <el-form-item v-if="!cloudFiles" label="服务端 IP">
                 <el-input v-model="serverIP" placeholder="留空自动探测" />
               </el-form-item>
               <el-form-item label="后置命令">
@@ -281,7 +300,7 @@ function nameOf(id: number) {
           </el-card>
         </div>
       </div>
-      <JobsTable v-if="isCloudAll" ref="jobs" />
+      <JobsTable v-if="cloudFiles" ref="jobs" />
     </template>
   </div>
 </template>

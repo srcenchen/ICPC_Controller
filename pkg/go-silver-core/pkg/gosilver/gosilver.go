@@ -252,9 +252,13 @@ func (c *Client) runDownload(ctx context.Context) {
 		}
 	}()
 	var status model.GetFileStatusResp
-	for {
+	for attempt := 0; ; attempt++ {
 		var err error
 		status, err = gspC.GetFileStatus()
+		if err != nil && attempt >= 2 {
+			c.finishWithError(err, "连接分发服务失败")
+			return
+		}
 		if err == nil {
 			break
 		}
@@ -295,6 +299,20 @@ func (c *Client) runDownload(ctx context.Context) {
 	}
 	finalName := fileName
 	if c.expectedHash != "" {
+		// A lost completion receipt should not force a second LAN download.
+		// Verify actual bytes, never trust a matching name or file length.
+		if verifiedLocalCopy(finalName, status.FileSize, c.expectedHash) {
+			if ctx.Err() != nil {
+				c.finishCancelled()
+				return
+			}
+			c.mu.Lock()
+			c.status = ProgressInfo{Status: "completed", Downloaded: status.ChunkNum, TotalChunks: status.ChunkNum, Percentage: 100}
+			completed := c.status
+			c.mu.Unlock()
+			c.updateProgress(completed)
+			return
+		}
 		fileName += "." + c.expectedHash + ".part"
 	}
 	metaPath := fileName + ".icpc-chunks"
@@ -336,8 +354,11 @@ func (c *Client) runDownload(ctx context.Context) {
 	ck := c.session.GetChunk()
 
 	// 注册 Peer
-	for {
+	for attempt := 0; ; attempt++ {
 		err := gspC.PeerReg(c.peerPort, c.session.UUID)
+		if err != nil && attempt >= 2 {
+			break
+		} // Peer sharing is optional.
 		if err == nil {
 			break
 		}
@@ -380,6 +401,7 @@ func (c *Client) runDownload(ctx context.Context) {
 	}
 	if status.ChunkNum > 0 {
 		c.mu.Lock()
+		c.status.Error = nil
 		c.status.Downloaded = downloadedCount
 		c.status.Percentage = float64(downloadedCount) / float64(status.ChunkNum) * 100
 		info := c.status
@@ -392,7 +414,8 @@ func (c *Client) runDownload(ctx context.Context) {
 		indices[i], indices[j] = indices[j], indices[i]
 	})
 
-	for len(indices) > 0 {
+	for round := 0; len(indices) > 0; round++ {
+		var lastErr error
 		select {
 		case <-ctx.Done():
 			saveChunkMeta(metaPath, doneSet)
@@ -429,36 +452,31 @@ func (c *Client) runDownload(ctx context.Context) {
 				default:
 				}
 
-				// 询问 Tracker 分块位置
-				reChunk, err := gspC.WantChunk(i)
-				if err != nil {
-					mu.Lock()
-					failedList = append(failedList, i)
-					mu.Unlock()
-					return
+				// Direct origin fallback also works if the tracker lookup failed.
+				targetAddr, provider := c.senderAddr, ""
+				if choice, err := gspC.WantChunk(i); err == nil && choice != nil {
+					provider = choice.UUID
+					if choice.Addr != "" {
+						targetAddr = choice.Addr
+					}
 				}
-
-				targetAddr := reChunk.Addr
-				if targetAddr == "" {
-					targetAddr = c.senderAddr
-				}
-
-				// 开始下载
 				tBegin := time.Now()
 				_, cm, err := gspC.GetChunk(targetAddr, i, &ck)
 				if err != nil && targetAddr != c.senderAddr {
-					_ = gspC.ReportPeer(c.session.UUID, reChunk.UUID, 0, "failed")
+					_ = gspC.ReportPeer(c.session.UUID, provider, 0, "failed")
+					provider = ""
 					_, cm, err = gspC.GetChunk(c.senderAddr, i, &ck)
 				}
 				if err != nil {
-					// 上报失败，以扣减提供端的并发连接数
-					_ = gspC.ReportPeer(c.session.UUID, reChunk.UUID, 0, "failed")
+					if provider != "" {
+						_ = gspC.ReportPeer(c.session.UUID, provider, 0, "failed")
+					}
 					mu.Lock()
+					lastErr = err
 					failedList = append(failedList, i)
 					mu.Unlock()
 					return
 				}
-
 				duration := time.Since(tBegin).Microseconds()
 				var speedMbps int64 = 0
 				if duration > 0 {
@@ -467,14 +485,20 @@ func (c *Client) runDownload(ctx context.Context) {
 
 				c.session.AddChunk(i, cm)
 				_ = gspC.ReportChunk(c.session.UUID, i)
-				_ = gspC.ReportPeer(c.session.UUID, reChunk.UUID, speedMbps, "done")
+				if provider != "" {
+					_ = gspC.ReportPeer(c.session.UUID, provider, max(1, speedMbps), "done")
+				}
 
 				mu.Lock()
 				doneSet[i] = true
+				if len(doneSet)%32 == 0 {
+					saveChunkMeta(metaPath, doneSet)
+				}
 				mu.Unlock()
 
 				c.mu.Lock()
 				downloadedCount++
+				c.status.Error = nil
 				c.status.Downloaded = downloadedCount
 				if status.ChunkNum > 0 {
 					c.status.Percentage = float64(downloadedCount) / float64(status.ChunkNum) * 100
@@ -495,6 +519,11 @@ func (c *Client) runDownload(ctx context.Context) {
 		default:
 		}
 
+		if len(failedList) > 0 && round >= 3 {
+			saveChunkMeta(metaPath, doneSet)
+			c.finishWithError(lastErr, "分块重试失败")
+			return
+		}
 		if len(failedList) > 0 {
 			if len(failedList) == len(indices) {
 				select {
@@ -554,6 +583,24 @@ func (c *Client) runDownload(ctx context.Context) {
 	info := c.status
 	c.mu.Unlock()
 	c.updateProgress(info)
+}
+
+func verifiedLocalCopy(path string, size int64, digest string) bool {
+	fi, err := os.Lstat(path)
+	if err != nil || !fi.Mode().IsRegular() || fi.Size() != size {
+		return false
+	}
+	file, err := os.Open(path)
+	if err != nil {
+		return false
+	}
+	defer file.Close()
+	h := sha256.New()
+	if n, err := io.Copy(h, file); err != nil || n != size || fmt.Sprintf("%x", h.Sum(nil)) != digest {
+		return false
+	}
+	after, err := os.Lstat(path)
+	return err == nil && os.SameFile(fi, after) && after.ModTime() == fi.ModTime() && after.Size() == size
 }
 
 func loadChunkMeta(path string) map[int64]bool {

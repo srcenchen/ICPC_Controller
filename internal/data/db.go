@@ -208,6 +208,7 @@ func migrate(db *sql.DB) error {
 	// the live schema rather than relying on ALTER TABLE error strings.
 	addColumns := []struct{ table, column, def string }{
 		{"devices", "mac_address", "TEXT NOT NULL DEFAULT ''"},
+		{"devices", "previous_number", "INTEGER NOT NULL DEFAULT -1"},
 		{"devices", "identity_key", "TEXT NOT NULL DEFAULT ''"},
 		{"devices", "checkin_status", "INTEGER NOT NULL DEFAULT 0"},
 		{"devices", "student_name", "TEXT NOT NULL DEFAULT ''"},

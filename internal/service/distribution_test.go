@@ -69,3 +69,13 @@ func TestOfflineTargetFailsAndSurvivesRestart(test *testing.T) {
 		test.Fatal("missing target ledger after restart")
 	}
 }
+
+func TestRejectChangedRelaySource(t *testing.T) {
+	mgr := testDistributionManager(t)
+	if err := os.WriteFile(filepath.Join(mgr.uploadDir, "a.bin"), []byte("new"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := mgr.startTask([]string{"a.bin"}, "/tmp", []int{1}, "", "", map[string]string{"a.bin": "old"}); err == nil {
+		t.Fatal("changed source was sent")
+	}
+}

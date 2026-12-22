@@ -1,5 +1,5 @@
 // Paths that a cloud server forwards to a room relay when a room is selected.
-const PROXIED = /^(devices|commands|stats|checkin|network|power|presets|distribution|snapshots)(\/|$)|^settings\/(presets|checkin|screen)(\/|$)/;
+const PROXIED = /^(devices|announcements|commands|stats|checkin|network|power|presets|distribution|snapshots)(\/|$)|^settings\/(presets|checkin|screen|numbering)(\/|$)/;
 
 let roomID = "";
 
@@ -27,8 +27,8 @@ export function apiPath(path: string) {
   return path.startsWith("/") ? path : "/api/" + raw;
 }
 
-export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown } = {}): Promise<T> {
-  const { json, ...rest } = init;
+export async function api<T = unknown>(path: string, init: RequestInit & { json?: unknown; cloudLocal?: boolean } = {}): Promise<T> {
+  const { json, cloudLocal, ...rest } = init;
   const headers = new Headers(rest.headers);
   if (json !== undefined) {
     rest.body = JSON.stringify(json);
@@ -37,7 +37,7 @@ export async function api<T = unknown>(path: string, init: RequestInit & { json?
   if (rest.body && !(rest.body instanceof FormData) && !headers.has("Content-Type")) {
     headers.set("Content-Type", "application/json");
   }
-  const response = await fetch(apiPath(path), { credentials: "same-origin", ...rest, headers });
+  const response = await fetch(cloudLocal ? path : apiPath(path), { credentials: "same-origin", ...rest, headers });
   if (response.status === 401 && !location.pathname.startsWith("/login")) {
     location.href = "/login.html";
   }

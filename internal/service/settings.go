@@ -37,6 +37,9 @@ type CheckinConfig struct {
 // ServerSettings holds mutable server configuration that can be changed via the admin UI.
 // Changes are automatically persisted to the database.
 type ServerSettings struct {
+	numberMu             sync.RWMutex
+	manualNumbering      bool
+	numberChanged        chan struct{}
 	deployment           DeploymentConfig
 	Deployment           *DeploymentConfig `json:"deployment,omitempty"`
 	mu                   sync.RWMutex
@@ -100,7 +103,7 @@ func defaultPresets() []PresetCommand {
 		{
 			Name:    "关机",
 			Desc:    "立即关闭选手机",
-			Command: "shutdown now",
+			Command: shutdownCommand,
 			Color:   "danger",
 		},
 		{
@@ -166,6 +169,7 @@ const (
 func NewServerSettings(prefix string, repo *data.SettingsRepo) *ServerSettings {
 	s := &ServerSettings{
 		settingsRepo:   repo,
+		numberChanged:  make(chan struct{}),
 		HostnamePrefix: prefix,
 		Presets:        defaultPresets(),
 		NetworkRules:   defaultNetworkRules(),
@@ -173,7 +177,7 @@ func NewServerSettings(prefix string, repo *data.SettingsRepo) *ServerSettings {
 			WelcomeText:     "欢迎参加XCPC竞赛",
 			WarningText:     "严禁场外答题，否则成绩无效！",
 			PostCheckinMsg:  "签到成功",
-			PostCheckoutCmd: "shutdown -h +1",
+			PostCheckoutCmd: "sleep 60 && " + shutdownCommand,
 			PostCheckoutMsg: "签退成功，您的电脑将在1分钟后自动关机。",
 		},
 		ScreenMonitorEnabled: false,
@@ -183,6 +187,8 @@ func NewServerSettings(prefix string, repo *data.SettingsRepo) *ServerSettings {
 	// Load persisted values from DB, falling back to defaults.
 	if repo != nil {
 		s.loadFromDB()
+		manual, _ := repo.Get(data.ManualNumberKey)
+		s.manualNumbering = manual == "true"
 	}
 	s.loadDeployment()
 
@@ -198,6 +204,11 @@ func (s *ServerSettings) loadFromDB() {
 	if raw, err := s.settingsRepo.Get(settingKeyPresets); err == nil && raw != "" {
 		var presets []PresetCommand
 		if json.Unmarshal([]byte(raw), &presets) == nil {
+			for i, p := range presets {
+				if p.Name == "关机" && (p.Command == "shutdown now" || p.Command == "shutdown -h now") {
+					presets[i].Command = shutdownCommand
+				}
+			}
 			s.Presets = presets
 		}
 	}
@@ -210,6 +221,9 @@ func (s *ServerSettings) loadFromDB() {
 	if raw, err := s.settingsRepo.Get(settingKeyCheckinConfig); err == nil && raw != "" {
 		var cfg CheckinConfig
 		if json.Unmarshal([]byte(raw), &cfg) == nil {
+			if cfg.PostCheckoutCmd == "shutdown -h +1" {
+				cfg.PostCheckoutCmd = "sleep 60 && " + shutdownCommand
+			}
 			s.CheckinCfg = cfg
 		}
 	}

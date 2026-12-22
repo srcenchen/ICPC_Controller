@@ -2,22 +2,21 @@ package handle
 
 import (
 	"encoding/json"
-	"fmt"
 	"go-silver-core/internal/chunk"
 	"go-silver-core/internal/gsp"
 	"go-silver-core/internal/gsp_sdk/model"
 	"go-silver-core/internal/queue"
 	"go-silver-core/pkg/mempool"
-	"log/slog"
+	"hash/crc32"
 	"net"
-	"strings"
+	"time"
 )
 
 // sender 发送方处理接收到的数据，进行对应的操作
 
 // ToolSession Session的一些工具链
 type ToolSession interface {
-	IndexValid(int64) (bool, uint32)
+	HasChunk(int64) bool
 	ReadChunk(i int64, buf []byte) (int, error)
 	CloseConn(conn net.Conn)
 	GetChunk() chunk.FileChunk
@@ -75,45 +74,34 @@ func ReportChunk(conn net.Conn, data []byte, tool ToolSession) {
 // GetChunk 处理获取指定片的请求处理
 // 当接收端发起这个请求，我们就需要开始发送这一个块
 func GetChunk(conn net.Conn, data []byte, tool ToolSession) {
-	ck := tool.GetChunk()
 	var gc model.GetChunkReq
-	err := json.Unmarshal(data, &gc)
-	if err != nil {
+	if json.Unmarshal(data, &gc) != nil || !tool.HasChunk(gc.Index) {
 		tool.CloseConn(conn)
 		return
 	}
-	// 首先，我们要确认我们拥有这个块，并且块合法
-	has, checkSum := tool.IndexValid(gc.Index)
-	resp, _ := json.Marshal(model.GetChunkResp{Index: gc.Index, Status: has, CheckSum: checkSum})
-	codec := gsp.Codec{}
-	if err := codec.EncodeTo(conn, gsp.TypeJSON, resp); err != nil || !has {
-		fmt.Println(err)
+	// Bound both peer and origin uploads. Never wait for a buffer while
+	// holding the tracker lock, or a slow disk stalls all peer selection.
+	if tool.AcquireUploadSlot() != nil {
 		tool.CloseConn(conn)
 		return
 	}
-
-	// 如果是发送主机（主节点），需要限流控制以防止局域网高并发冲垮磁盘或网络带宽
-	if tool.IsMain() {
-		if err := tool.AcquireUploadSlot(); err != nil {
-			tool.CloseConn(conn)
-			return
-		}
-		defer tool.ReleaseUploadSlot()
-	}
-
-	// 发送回应结束，开始发送数据块
+	defer tool.ReleaseUploadSlot()
+	ck := tool.GetChunk()
 	mp := tool.GetMemPool()
-	fileChunk := mp.Get(ck.GetChunkSize())
-	defer mp.Put(fileChunk)
-	n, err := tool.ReadChunk(gc.Index, *fileChunk)
+	buf := mp.Get(ck.GetChunkSize())
+	defer mp.Put(buf)
+	n, err := tool.ReadChunk(gc.Index, *buf)
 	if err != nil {
 		tool.CloseConn(conn)
 		return
 	}
-	// 文件块数据应当以 TypeFileChunk (0x02) 发送
-	if err = codec.EncodeTo(conn, gsp.TypeFileChunk, (*fileChunk)[:n]); err != nil {
+	payload := (*buf)[:n]
+	resp, _ := json.Marshal(model.GetChunkResp{Index: gc.Index, Status: true, CheckSum: crc32.ChecksumIEEE(payload)})
+	codec := gsp.Codec{}
+	_ = conn.SetWriteDeadline(time.Now().Add(15 * time.Second))
+	defer conn.SetWriteDeadline(time.Time{})
+	if codec.EncodeTo(conn, gsp.TypeJSON, resp) != nil || codec.EncodeTo(conn, gsp.TypeFileChunk, payload) != nil {
 		tool.CloseConn(conn)
-		return
 	}
 }
 
@@ -125,16 +113,18 @@ func PeerReg(conn net.Conn, data []byte, tool ToolSession) {
 		tool.CloseConn(conn)
 		return
 	}
-	slog.Info("对端注册")
-	tool.AddPeer(wc.UUID, strings.Split(conn.RemoteAddr().String(), ":")[0]+":"+wc.Port)
-	codec := gsp.Codec{}
-	buf := tool.GetMemPool().Get(1)
-	defer tool.GetMemPool().Put(buf)
-	_, err = codec.Decode(conn, *buf)
+	host, _, err := net.SplitHostPort(conn.RemoteAddr().String())
 	if err != nil {
-		tool.RemovePeer(wc.UUID)
-		slog.Info("对端下线，尝试清理:" + strings.Split(conn.RemoteAddr().String(), ":")[0] + ":" + wc.Port)
+		tool.CloseConn(conn)
+		return
 	}
+	tool.AddPeer(wc.UUID, net.JoinHostPort(host, wc.Port))
+	defer tool.RemovePeer(wc.UUID)
+	// A control connection lives for the entire download. It must never
+	// reserve a file buffer (otherwise 50 registrations exhaust the pool).
+	var buf [1]byte
+	_, _ = conn.Read(buf[:])
+	tool.CloseConn(conn)
 }
 
 // PeerReport 对端信息上报
@@ -145,7 +135,7 @@ func PeerReport(conn net.Conn, data []byte, tool ToolSession) {
 		tool.CloseConn(conn)
 		return
 	}
-	slog.Info(fmt.Sprintf("对端状态返回：设备UUID: %s ProviderUUID: %s Speed: %d mb/s Status: %s", wc.UUID, wc.ProviderUUID, wc.Speed, wc.Status))
+
 	if wc.ProviderUUID != "" {
 		tool.UpdatePeer(wc.ProviderUUID, wc.Speed)
 	}

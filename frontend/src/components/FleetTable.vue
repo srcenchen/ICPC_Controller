@@ -54,7 +54,7 @@ function manage(d: FleetDevice) {
       </el-table-column>
       <el-table-column label="机房" prop="room_name" min-width="110" sortable />
       <el-table-column label="编号" width="80" sortable :sort-by="(row: FleetDevice) => row.assigned_id">
-        <template #default="{ row }"><b class="mono">#{{ row.assigned_id }}</b></template>
+        <template #default="{ row }"><b class="mono">#{{ row.assigned_id }}</b><div v-if="row.number_pending" class="small" style="color: var(--el-color-warning)">待登记</div></template>
       </el-table-column>
       <el-table-column label="选手" min-width="150">
         <template #default="{ row }">{{ row.student_name || "—" }} <span class="muted small">{{ row.student_num }}</span></template>

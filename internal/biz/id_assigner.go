@@ -91,6 +91,24 @@ func (a *IDAssigner) AssignIdentity(macAddress, identityKey string, storedID *in
 // allocateNew atomically gets the next ID and inserts a placeholder device record.
 // Must be called with a.mu held.
 func (a *IDAssigner) allocateNew(macAddress, identityKey string) (int, error) {
+	var manual bool
+	if err := a.repo.QueryRow("SELECT EXISTS(SELECT 1 FROM settings WHERE key=? AND value='true')", data.ManualNumberKey).Scan(&manual); err != nil {
+		return 0, err
+	}
+	if manual {
+		var free int
+		err := a.repo.QueryRow(`WITH RECURSIVE slots(n) AS (SELECT 9000 UNION ALL SELECT n+1 FROM slots WHERE n<9999)
+        SELECT n FROM slots WHERE NOT EXISTS(SELECT 1 FROM devices WHERE assigned_id=n) LIMIT 1`).Scan(&free)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, data.ErrNoTemporaryNumber
+		}
+		if err != nil {
+			return 0, err
+		}
+		now := time.Now().Format(time.RFC3339)
+		return free, a.repo.Exec(`INSERT INTO devices (assigned_id,mac_address,identity_key,hostname,first_seen,last_seen,updated_at,previous_number)
+         VALUES(?,?,?,'pending',?,?,?,0)`, free, macAddress, identityKey, now, now, now)
+	}
 	// Get next ID.
 	var maxID sql.NullInt64
 	err := a.repo.QueryRow(`SELECT MAX(assigned_id) FROM devices`).Scan(&maxID)

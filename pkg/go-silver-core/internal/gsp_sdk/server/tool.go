@@ -3,10 +3,9 @@ package server
 import (
 	"errors"
 	"go-silver-core/internal/chunk"
-	_const "go-silver-core/internal/const"
 	"go-silver-core/internal/queue"
 	"go-silver-core/pkg/mempool"
-	"hash/crc32"
+	"time"
 )
 
 // GetMemPool 获取内存池
@@ -37,30 +36,15 @@ func (s *Session) GetQueue() queue.DownloadQueue {
 	return s.queue
 }
 
-// IndexValid 校验 index 下标这个块是合法的，当前拥有这个块
-// 返回 存在与否、哈希校验值
-func (s *Session) IndexValid(i int64) (bool, uint32) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	if v, ok := s.chunkHash[i]; ok {
-		return true, v
+// HasChunk only publishes peer chunks after the complete write.
+func (s *Session) HasChunk(i int64) bool {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	if s.chunkProvider.FileStat == nil || i < 0 || i >= s.chunkProvider.GetChunkNum() {
+		return false
 	}
-	if i < 0 || i >= s.chunkProvider.GetChunkNum() {
-		return false, 0
-	}
-	if !s.isMain {
-		// 接收端/子发送端只能分发缓存(chunkHash)中已下载完的块，避免把全零文件块发送出去
-		return false, 0
-	}
-	buf := s.memPool.Get(_const.ChunkSize)
-	defer s.memPool.Put(buf)
-	c, err := s.chunkProvider.ReadChunk(i, *buf)
-	if err != nil {
-		return false, 0
-	}
-	cm := crc32.ChecksumIEEE((*buf)[:c])
-	s.chunkHash[i] = cm
-	return true, cm
+	_, ready := s.chunkHash[i]
+	return s.isMain || ready
 }
 
 // AddChunk 添加文件块哈希
@@ -82,6 +66,8 @@ func (s *Session) UpdatePeer(providerUuid string, speed int64) {
 		}
 		if speed > 0 {
 			peer.maxSpeed = max(peer.maxSpeed, speed)
+		} else {
+			peer.cooldown = time.Now().Add(30 * time.Second)
 		}
 	}
 }

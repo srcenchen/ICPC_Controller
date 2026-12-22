@@ -36,9 +36,8 @@ func (g *GspSdk) GetFileStatus() (r model.GetFileStatusResp, err error) {
 		return
 	}
 	// 接收数据信息
-	buf := g.memPool.Get(_const.ChunkSize)
-	defer g.memPool.Put(buf)
-	resp, decErr := g.codec.Decode(conn, *buf)
+	var buf [4096]byte
+	resp, decErr := g.codec.Decode(conn, buf[:])
 	if decErr != nil || resp == nil {
 		err = fmt.Errorf("接收文件状态失败: %v", decErr)
 		return
@@ -52,7 +51,11 @@ func (g *GspSdk) GetFileStatus() (r model.GetFileStatusResp, err error) {
 
 // GetChunk 获取文件块
 func (g *GspSdk) GetChunk(addr string, i int64, ck *chunk.FileChunk) (r []byte, checksum uint32, err error) {
-	conn, err := g.connPool.GetConn(addr)
+	dial, deadline := 5*time.Second, 60*time.Second
+	if addr != g.srvAddr {
+		dial, deadline = 1200*time.Millisecond, 8*time.Second
+	}
+	conn, err := g.connPool.GetConnTimeout(addr, dial)
 	if err != nil {
 		return r, 0, err
 	}
@@ -64,15 +67,14 @@ func (g *GspSdk) GetChunk(addr string, i int64, ck *chunk.FileChunk) (r []byte, 
 			g.connPool.DiscardConn(conn)
 		}
 	}()
-	_ = conn.SetDeadline(time.Now().Add(60 * time.Second))
+	_ = conn.SetDeadline(time.Now().Add(deadline))
 	reqG := model.GetChunkReq{Index: i, Operate: "getChunk"}
 	reqJson, _ := json.Marshal(reqG)
 	if err = g.codec.EncodeTo(conn, gsp.TypeJSON, reqJson); err != nil {
 		return
 	}
-	buf := g.memPool.Get(_const.ChunkSize)
-	defer g.memPool.Put(buf)
-	resp, err := g.codec.Decode(conn, *buf)
+	var buf [4096]byte
+	resp, err := g.codec.Decode(conn, buf[:])
 	if err != nil || resp == nil {
 		return nil, 0, fmt.Errorf("接收块信息失败: %v", err)
 	}
@@ -89,10 +91,13 @@ func (g *GspSdk) GetChunk(addr string, i int64, ck *chunk.FileChunk) (r []byte, 
 	if err != nil || resp == nil {
 		return nil, 0, fmt.Errorf("missing chunk payload: %v", err)
 	}
-	r = resp.Payload
+	if resp.Type != gsp.TypeFileChunk {
+		return nil, 0, errors.New("invalid chunk frame")
+	}
+	// Payload belongs to the pool and is valid only until this call returns.
 	curChecksum := crc32.ChecksumIEEE(resp.Payload)
 	if curChecksum != chunkInfo.CheckSum {
-		return r, 0, errors.New("接收块失败，Checksum校验失败")
+		return nil, 0, errors.New("接收块失败，Checksum校验失败")
 	}
 	checksum = curChecksum
 	if err = ck.Save(i, resp.Payload); err != nil {
@@ -147,9 +152,8 @@ func (g *GspSdk) WantChunk(i int64) (*model.WantChunkResp, error) {
 	if err = g.codec.EncodeTo(conn, gsp.TypeJSON, reqJson); err != nil {
 		return nil, err
 	}
-	buf := g.memPool.Get(_const.ChunkSize)
-	defer g.memPool.Put(buf)
-	resp, err := g.codec.Decode(conn, *buf)
+	var buf [4096]byte
+	resp, err := g.codec.Decode(conn, buf[:])
 	if err != nil {
 		return nil, err
 	}

@@ -171,7 +171,7 @@ func (r *DeviceRepo) GetAll() ([]model.DeviceSummary, error) {
 	query := `SELECT assigned_id, hostname, username, os_name, cpu_model,
 		memory_total, memory_used, local_ip, connected, last_seen,
 		checkin_status, student_name, student_num,
-		cpu_pct, mem_pct, disk_pct, temp_c, load1, health_at
+		cpu_pct, mem_pct, disk_pct, temp_c, load1, health_at, previous_number>=0, client_version
 	FROM devices ORDER BY assigned_id`
 
 	rows, err := r.db.Query(query)
@@ -187,7 +187,7 @@ func (r *DeviceRepo) GetAll() ([]model.DeviceSummary, error) {
 		if err := rows.Scan(&d.AssignedID, &d.Hostname, &d.Username, &d.OSName,
 			&d.CPUModel, &d.MemoryTotal, &d.MemoryUsed, &d.LocalIP, &connected, &d.LastSeen,
 			&d.CheckinStatus, &d.StudentName, &d.StudentNum,
-			&d.CPUPct, &d.MemPct, &d.DiskPct, &d.TempC, &d.Load1, &d.HealthAt); err != nil {
+			&d.CPUPct, &d.MemPct, &d.DiskPct, &d.TempC, &d.Load1, &d.HealthAt, &d.NumberPending, &d.ClientVersion); err != nil {
 			return nil, fmt.Errorf("scan device summary: %w", err)
 		}
 		d.Connected = connected != 0
@@ -351,7 +351,7 @@ func (r *DeviceRepo) GetCheckinAll() ([]model.DeviceSummary, error) {
 	query := `SELECT assigned_id, hostname, username, os_name, cpu_model,
 		memory_total, memory_used, local_ip, connected, last_seen,
 		checkin_status, student_name, student_num,
-		cpu_pct, mem_pct, disk_pct, temp_c, load1, health_at
+		cpu_pct, mem_pct, disk_pct, temp_c, load1, health_at, previous_number>=0, client_version
 	FROM devices ORDER BY assigned_id`
 
 	rows, err := r.db.Query(query)
@@ -367,7 +367,7 @@ func (r *DeviceRepo) GetCheckinAll() ([]model.DeviceSummary, error) {
 		if err := rows.Scan(&d.AssignedID, &d.Hostname, &d.Username, &d.OSName,
 			&d.CPUModel, &d.MemoryTotal, &d.MemoryUsed, &d.LocalIP, &connected, &d.LastSeen,
 			&d.CheckinStatus, &d.StudentName, &d.StudentNum,
-			&d.CPUPct, &d.MemPct, &d.DiskPct, &d.TempC, &d.Load1, &d.HealthAt); err != nil {
+			&d.CPUPct, &d.MemPct, &d.DiskPct, &d.TempC, &d.Load1, &d.HealthAt, &d.NumberPending, &d.ClientVersion); err != nil {
 			return nil, fmt.Errorf("scan checkin device: %w", err)
 		}
 		d.Connected = connected != 0

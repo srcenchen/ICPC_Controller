@@ -17,6 +17,7 @@ import (
 
 // ClientConn wraps a TCP connection from a contestant machine.
 type ClientConn struct {
+	DesktopUI  bool
 	AssignedID int
 	Conn       net.Conn
 	Send       chan []byte // serialized write channel

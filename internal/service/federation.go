@@ -353,7 +353,10 @@ func allowedRelayRequest(method, path string) bool {
 	if method != "GET" && method != "POST" && method != "PUT" && method != "PATCH" && method != "DELETE" {
 		return false
 	}
-	if path == "/api/settings/screen" {
+	if path == "/api/announcements" {
+		return method == "POST"
+	}
+	if path == "/api/settings/numbering" || path == "/api/settings/screen" {
 		return method == "GET" || method == "PUT"
 	}
 	// Screen frames may be relayed as single JPEG snapshots (the cloud UI polls
@@ -565,6 +568,9 @@ func (federation *Federation) snapshot(cfg DeploymentConfig) *RoomSnapshot {
 	federation.mu.Lock()
 	phase := federation.transferPhase
 	federation.mu.Unlock()
+	if phase == "" && federation.distribution.IsRunning() {
+		phase = "机房 → 选手机（P2P）"
+	}
 	commands := data.NewCommandRepo(federation.db)
 	totalCommands, _ := commands.GetTotalCount()
 	recentCommands, _ := commands.GetRecent(10)
@@ -688,24 +694,29 @@ type RelayFile struct {
 }
 
 func (federation *Federation) prepareRelayFiles(ctx context.Context, cfg DeploymentConfig, request *FederationMessage) error {
+	federation.distribution.fileMu.Lock()
+	defer federation.distribution.fileMu.Unlock()
 	if federation.distribution.IsRunning() {
 		return fmt.Errorf("机房已有分发任务，请等待结束")
 	}
 	var body struct {
-		Files     []string    `json:"files"`
-		Manifest  []RelayFile `json:"manifest"`
-		SaveDir   string      `json:"save_dir"`
-		TargetIDs []int       `json:"target_ids"`
-		PostCmd   string      `json:"post_cmd"`
-		ServerIP  string      `json:"server_ip"`
+		Files      []string          `json:"files"`
+		Manifest   []RelayFile       `json:"manifest"`
+		SaveDir    string            `json:"save_dir"`
+		TargetIDs  []int             `json:"target_ids"`
+		PostCmd    string            `json:"post_cmd"`
+		ServerIP   string            `json:"server_ip"`
+		OnlineOnly bool              `json:"online_only,omitempty"`
+		Expected   map[string]string `json:"expected_hashes,omitempty"`
 	}
 	if err := json.Unmarshal(request.Body, &body); err != nil {
 		return err
 	}
 	if len(body.Manifest) > 0 {
 		body.Files = nil
+		body.Expected = make(map[string]string)
 		for _, file := range body.Manifest {
-			if file.Name != filepath.Base(file.Name) || strings.HasPrefix(file.Name, ".") || len(file.SHA256) != 64 || file.Size < 0 {
+			if file.Name == "" || file.Name != filepath.Base(file.Name) || strings.HasPrefix(file.Name, ".") || len(file.SHA256) != 64 || file.Size < 0 {
 				return fmt.Errorf("非法文件清单")
 			}
 			federation.mu.Lock()
@@ -718,6 +729,7 @@ func (federation *Federation) prepareRelayFiles(ctx context.Context, cfg Deploym
 				return err
 			}
 			body.Files = append(body.Files, file.Name)
+			body.Expected[file.Name] = file.SHA256
 		}
 	}
 	body.ServerIP = cfg.AdvertiseIP
@@ -725,7 +737,7 @@ func (federation *Federation) prepareRelayFiles(ctx context.Context, cfg Deploym
 	raw, err := json.Marshal(body)
 	request.Body = raw
 	federation.mu.Lock()
-	federation.transferPhase = "机房 → 选手机（P2P）"
+	federation.transferPhase = ""
 	federation.mu.Unlock()
 	return err
 }
@@ -733,82 +745,6 @@ func (federation *Federation) prepareRelayFiles(ctx context.Context, cfg Deploym
 func (federation *Federation) pullFile(ctx context.Context, cfg DeploymentConfig, file RelayFile) error {
 	path := filepath.Join(federation.distribution.uploadDir, file.Name)
 	return pullVerifiedFile(ctx, cfg, file, path, "/api/cluster/files/"+url.PathEscape(file.Name))
-}
-
-func pullVerifiedFile(ctx context.Context, cfg DeploymentConfig, file RelayFile, path, endpoint string) error {
-	if digest, err := fileSHA256(path); err == nil && digest == file.SHA256 {
-		return nil
-	}
-	temporary := filepath.Join(filepath.Dir(path), "."+file.SHA256+".part")
-	client := &http.Client{Timeout: 30 * time.Minute, CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }}
-	var lastErr error
-	for attempt := 0; attempt < 3; attempt++ {
-		if ctx.Err() != nil {
-			return ctx.Err()
-		}
-		var offset int64
-		if info, err := os.Stat(temporary); err == nil {
-			offset = info.Size()
-		}
-		if offset > file.Size {
-			_ = os.Remove(temporary)
-			offset = 0
-		}
-		if offset < file.Size || file.Size == 0 {
-			req, err := http.NewRequestWithContext(ctx, "GET", cfg.CloudURL+endpoint, nil)
-			if err != nil {
-				return err
-			}
-			req.Header.Set("Authorization", "Bearer "+cfg.Token)
-			if offset > 0 {
-				req.Header.Set("Range", fmt.Sprintf("bytes=%d-", offset))
-			}
-			resp, err := client.Do(req)
-			if err != nil {
-				lastErr = err
-				continue
-			}
-			if resp.StatusCode != 200 && resp.StatusCode != 206 {
-				resp.Body.Close()
-				return fmt.Errorf("云端文件下载 HTTP %d", resp.StatusCode)
-			}
-			if resp.StatusCode == 200 {
-				offset = 0
-			}
-			flags := os.O_CREATE | os.O_WRONLY
-			if offset == 0 {
-				flags |= os.O_TRUNC
-			} else {
-				flags |= os.O_APPEND
-			}
-			output, err := os.OpenFile(temporary, flags, 0600)
-			if err != nil {
-				resp.Body.Close()
-				return err
-			}
-			_, lastErr = io.Copy(output, io.LimitReader(resp.Body, file.Size-offset+1))
-			resp.Body.Close()
-			if err := output.Sync(); lastErr == nil {
-				lastErr = err
-			}
-			output.Close()
-			if lastErr != nil {
-				continue
-			}
-		}
-		info, err := os.Stat(temporary)
-		if err != nil || info.Size() != file.Size {
-			lastErr = fmt.Errorf("文件长度不一致")
-			continue
-		}
-		digest, err := fileSHA256(temporary)
-		if err == nil && digest == file.SHA256 {
-			return os.Rename(temporary, path)
-		}
-		lastErr = fmt.Errorf("文件 SHA-256 不一致")
-		_ = os.Remove(temporary)
-	}
-	return lastErr
 }
 
 func (federation *Federation) ServeFile(writer http.ResponseWriter, httpRequest *http.Request) {

@@ -2,7 +2,7 @@
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, type Component } from "vue";
 import {
   Odometer, OfficeBuilding, Monitor, VideoCamera, Operation, FolderOpened, Connection, SwitchButton,
-  Tickets, Notification, Setting, Search, Moon, Sunny, Expand, Fold, Back,
+  Tickets, Notification, Bell, Setting, Search, Moon, Sunny, Expand, Fold, Back,
 } from "@element-plus/icons-vue";
 import { api } from "@/lib/api";
 import {
@@ -24,6 +24,7 @@ const pages: Record<PageId, Component> = {
   network: defineAsyncComponent(() => import("@/pages/Network.vue")),
   power: defineAsyncComponent(() => import("@/pages/Power.vue")),
   checkin: defineAsyncComponent(() => import("@/pages/Checkin.vue")),
+  announcements: defineAsyncComponent(() => import("@/pages/Announcements.vue")),
   broadcast: defineAsyncComponent(() => import("@/pages/Broadcast.vue")),
   settings: defineAsyncComponent(() => import("@/pages/Settings.vue")),
 };
@@ -44,6 +45,7 @@ const NAV: { group: string; items: { id: PageId; icon: Component; cloudOnly?: bo
   { group: "比赛", items: [
     { id: "checkin", icon: Tickets },
     { id: "broadcast", icon: Notification },
+    { id: "announcements", icon: Bell },
   ] },
   { group: "系统", items: [{ id: "settings", icon: Setting }] },
 ];

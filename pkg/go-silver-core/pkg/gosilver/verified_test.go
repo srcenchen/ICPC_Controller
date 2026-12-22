@@ -138,3 +138,22 @@ func TestConcurrentVerifiedPeers(test *testing.T) {
 	}
 	workers.Wait()
 }
+
+func TestVerifiedLocalCopy(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "file")
+	data := []byte("same-size-data")
+	digest := fmt.Sprintf("%x", sha256.Sum256(data))
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if !verifiedLocalCopy(path, int64(len(data)), digest) {
+		t.Fatal("valid cache not recognized")
+	}
+	data[0] = 'X'
+	if err := os.WriteFile(path, data, 0600); err != nil {
+		t.Fatal(err)
+	}
+	if verifiedLocalCopy(path, int64(len(data)), digest) {
+		t.Fatal("same-size stale file accepted")
+	}
+}

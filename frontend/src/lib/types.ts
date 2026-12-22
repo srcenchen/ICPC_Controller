@@ -1,4 +1,5 @@
 export type Device = {
+  number_pending?: boolean;
   assigned_id: number;
   hostname: string;
   username?: string;

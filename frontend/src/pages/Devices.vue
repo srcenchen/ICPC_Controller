@@ -5,6 +5,7 @@ import { api, apiPath } from "@/lib/api";
 import { store, isCloud, isCloudAll, actOn, confirmAction, run, loadDevices, refreshRooms, fleetDevices } from "@/lib/store";
 import { checkinLabel, checkinType, downloadCSV, matchDevice, parseIP, timeAgo } from "@/lib/utils";
 import type { Device } from "@/lib/types";
+import NumberingBar from "@/components/NumberingBar.vue";
 import FleetTable from "@/components/FleetTable.vue";
 
 const query = ref("");
@@ -70,6 +71,7 @@ function onCommand(cmd: string, d: Device) {
           <el-button type="danger" plain @click="resetContest()">赛事重置</el-button>
         </div>
       </div>
+      <NumberingBar />
       <FleetTable height="calc(100vh - 280px)" />
     </template>
 
@@ -91,6 +93,7 @@ function onCommand(cmd: string, d: Device) {
         </div>
       </div>
 
+      <NumberingBar @reset="tableRef?.clearSelection()" />
       <el-card shadow="never" body-style="padding: 12px 16px">
         <div class="row toolbar">
           <el-input v-model="query" :prefix-icon="Search" placeholder="搜索编号 / 姓名 / 学号 / IP / MAC" clearable class="search" />
@@ -109,6 +112,7 @@ function onCommand(cmd: string, d: Device) {
         <transition name="el-fade-in">
           <div v-if="selected.length" class="bulk">
             <span>已选 <b>{{ selected.length }}</b> 台</span>
+            <el-button size="small" @click="actOn('announcements', selectedIDs)">发通知</el-button>
             <el-button size="small" :icon="Operation" @click="actOn('commands', selectedIDs)">发命令</el-button>
             <el-button size="small" :icon="FolderOpened" @click="actOn('distribute', selectedIDs)">分发文件</el-button>
             <el-button size="small" :icon="SwitchButton" @click="actOn('power', selectedIDs)">电源</el-button>
@@ -132,7 +136,7 @@ function onCommand(cmd: string, d: Device) {
         >
           <el-table-column type="selection" width="38" reserve-selection />
           <el-table-column label="编号" prop="assigned_id" width="84" sortable>
-            <template #default="{ row }"><b class="mono">#{{ row.assigned_id }}</b></template>
+            <template #default="{ row }"><b class="mono">#{{ row.assigned_id }}</b><div v-if="row.number_pending" class="small" style="color: var(--el-color-warning)">待登记</div></template>
           </el-table-column>
           <el-table-column label="选手" min-width="110" sortable :sort-by="(row: Device) => row.student_num || '~'">
             <template #default="{ row }">

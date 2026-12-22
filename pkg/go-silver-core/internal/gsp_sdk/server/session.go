@@ -10,11 +10,13 @@ import (
 	"net"
 	"os"
 	"sync"
+	"time"
 
 	"github.com/google/uuid"
 )
 
 type Peer struct {
+	cooldown time.Time
 	connAddr string // 连接地址
 	connNum  int    // 连接数
 	maxSpeed int64  // 最大连接速度
@@ -118,6 +120,7 @@ func (s *Session) BeSendMain(f *os.File) error {
 	nums := ck.GetChunkNum()
 	s.chunkProvider = *ck
 	s.isMain = true
+	s.uploadSem = make(chan struct{}, 12)
 	// 把自己也作为一个 Peer
 	s.Peers[s.UUID] = &Peer{
 		connAddr: "",

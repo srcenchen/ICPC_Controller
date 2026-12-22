@@ -50,6 +50,8 @@ type Device struct {
 
 // DeviceSummary is a lightweight view for list endpoints.
 type DeviceSummary struct {
+	NumberPending bool   `json:"number_pending,omitempty"`
+	ClientVersion string `json:"client_version,omitempty"`
 	AssignedID    int    `json:"assigned_id"`
 	Hostname      string `json:"hostname"`
 	Username      string `json:"username"`

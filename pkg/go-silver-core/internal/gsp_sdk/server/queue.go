@@ -6,6 +6,7 @@ import (
 	"go-silver-core/internal/gsp_sdk/model"
 	"log/slog"
 	"net"
+	"time"
 )
 
 // TODO 测试用队列
@@ -62,7 +63,8 @@ func (q *queue2) Want(i int64, conn net.Conn) {
 	}
 
 	// 锁定 Session 读取数据，保证线程安全
-	q.s.mu.RLock()
+	q.s.mu.Lock()
+	now := time.Now()
 
 	var bestUUID string
 	var maxScore float64 = -1.0
@@ -79,7 +81,7 @@ func (q *queue2) Want(i int64, conn net.Conn) {
 			}
 
 			peer, ok := q.s.Peers[uid]
-			if !ok {
+			if !ok || peer.connNum >= 4 || now.Before(peer.cooldown) {
 				continue
 			}
 
@@ -120,10 +122,6 @@ func (q *queue2) Want(i int64, conn net.Conn) {
 	} else {
 		targetAddr = targetPeer.connAddr
 	}
-	q.s.mu.RUnlock() // 释放读锁
-
-	// 3. 更新连接数计数（需要写锁）
-	q.s.mu.Lock()
 	if p, ok := q.s.Peers[bestUUID]; ok {
 		p.connNum++
 	}

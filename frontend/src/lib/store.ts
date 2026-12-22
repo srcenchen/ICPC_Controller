@@ -4,7 +4,7 @@ import { api, errorText, setApiRoom, wsURL } from "./api";
 import { deviceKey } from "./utils";
 import type { AdminEvent, Deployment, Device, Room } from "./types";
 
-export const PAGE_IDS = ["rooms", "dashboard", "devices", "screen", "commands", "distribute", "network", "power", "checkin", "broadcast", "settings"] as const;
+export const PAGE_IDS = ["rooms", "dashboard", "devices", "screen", "commands", "distribute", "network", "power", "checkin", "broadcast", "announcements", "settings"] as const;
 export type PageId = (typeof PAGE_IDS)[number];
 
 export const PAGE_TITLE: Record<PageId, string> = {
@@ -18,6 +18,7 @@ export const PAGE_TITLE: Record<PageId, string> = {
   power: "电源",
   checkin: "签到",
   broadcast: "广播",
+  announcements: "广播通知",
   settings: "设置",
 };
 

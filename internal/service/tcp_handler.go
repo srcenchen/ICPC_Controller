@@ -181,13 +181,16 @@ func (h *TCPHandler) Handle(conn net.Conn) {
 	}
 
 	// Atomic ID assignment — prevents concurrent clients getting the same ID.
-	assignedID, existingDevice, _, err := h.idAssigner.AssignIdentity(regReq.MacAddress, regReq.IdentityKey, regReq.AssignedID)
+	h.settings.numberMu.RLock()
+	assignedID, existingDevice, confirmed, err := h.registerNumber(conn, reader, regReq)
 	if err != nil {
+		h.settings.numberMu.RUnlock()
 		log.Printf("[tcp] id assignment error: %v", err)
 		return
 	}
 
 	clientConn := &biz.ClientConn{
+		DesktopUI:  regReq.DesktopUI,
 		AssignedID: assignedID,
 		Conn:       conn,
 		Send:       make(chan []byte, 64),
@@ -195,12 +198,14 @@ func (h *TCPHandler) Handle(conn net.Conn) {
 	}
 
 	// Write register_response via Send channel (buffered, before write pump starts).
-	regResp := model.RegisterResponse{Type: "register_response", AssignedID: assignedID, HostnamePrefix: h.settings.GetHostnamePrefix()}
+	regResp := model.RegisterResponse{ManualNumbering: h.settings.manualNumbering, ShowNumber: confirmed, Type: "register_response", AssignedID: assignedID, HostnamePrefix: h.settings.GetHostnamePrefix()}
 	respData, _ := json.Marshal(regResp)
 	respData = append(respData, '\n')
 	clientConn.Send <- respData
 
 	h.hub.Register(clientConn)
+	epoch := h.settings.numberChanged
+	h.settings.numberMu.RUnlock()
 	defer h.hub.Unregister(clientConn)
 
 	// --- System info ---
@@ -214,6 +219,11 @@ func (h *TCPHandler) Handle(conn net.Conn) {
 		return
 	}
 
+	h.settings.numberMu.RLock()
+	if epoch != h.settings.numberChanged {
+		h.settings.numberMu.RUnlock()
+		return
+	}
 	rawJSON, _ := json.Marshal(sysMsg.Info)
 	device, err := model.ParseFastFetch(rawJSON)
 	if err != nil {
@@ -245,6 +255,7 @@ func (h *TCPHandler) Handle(conn net.Conn) {
 		h.deviceRepo.Create(device)
 	}
 
+	h.settings.numberMu.RUnlock()
 	h.hub.BroadcastAdminEvent("device_updated", map[string]interface{}{"assigned_id": assignedID})
 	log.Printf("[tcp] device %d registered", assignedID)
 
@@ -306,6 +317,28 @@ func (h *TCPHandler) Handle(conn net.Conn) {
 		}
 
 		switch base.Type {
+		case "number_edit":
+			var req model.NumberRequest
+			if json.Unmarshal([]byte(line), &req) != nil {
+				continue
+			}
+			reply := model.RegisterResponse{Type: "number_edited", AssignedID: assignedID}
+			identity := strings.TrimSpace(regReq.IdentityKey)
+			if identity == "" {
+				identity = "mac:" + strings.ToLower(strings.TrimSpace(regReq.MacAddress))
+			}
+			if len(inFlightCmds) > 0 {
+				reply.Error = "命令正在执行，请稍后修改编号"
+			} else if err := h.changeNumber(clientConn, identity, req.Number, epoch); err != nil {
+				reply.Error = err.Error()
+			} else {
+				reply.AssignedID = req.Number
+			}
+			// Finish the reply before closing the old session.
+			conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
+			if _, err := conn.Write(mustJSONLine(reply)); err != nil || reply.AssignedID != assignedID {
+				return
+			}
 		case "command_output":
 			var msg model.CommandOutputMessage
 			if err := json.Unmarshal([]byte(line), &msg); err != nil {
@@ -579,7 +612,7 @@ func (h *TCPHandler) Handle(conn net.Conn) {
 				continue
 			}
 			if DistributionMgr != nil {
-				DistributionMgr.HandlePrecheckReport(msg.DeviceID, msg.Success, msg.Error)
+				DistributionMgr.HandlePrecheckReport(assignedID, msg.Success, msg.Error)
 			}
 
 		default:

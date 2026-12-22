@@ -113,6 +113,9 @@ type clientState struct {
 	mu              sync.Mutex
 	sender          *safeSender
 	assignedID      int
+	numberPending   bool
+	manualNumbering bool
+	redisplayID     int
 	hostname        string
 	macAddr         string
 	ipAddr          string
@@ -150,6 +153,7 @@ func main() {
 	ensureServerConfigFile()
 
 	go startWatermark()
+	go noticeLoop()
 
 	// Catch SIGINT and SIGTERM to clean up children processes (like the watermark window)
 	sigChan := make(chan os.Signal, 1)
@@ -175,7 +179,10 @@ func main() {
 		}
 		log.Printf("[client] server: %s", serverAddr)
 
-		if err := connectAndServe(serverAddr, storedID); err != nil {
+		if err := connectAndServe(serverAddr, storedID); err == errNumberChanged {
+			storedID = readStoredID()
+			continue
+		} else if err != nil {
 			log.Printf("[client] error: %v", err)
 		}
 		storedID = readStoredID()
@@ -225,12 +232,17 @@ func serveCheckinPage(w http.ResponseWriter, r *http.Request) {
 func handleCheckinInfo(w http.ResponseWriter, r *http.Request) {
 	state.mu.Lock()
 	assignedID := state.assignedID
+	pending := state.numberPending
 	hostname := state.hostname
 	macAddr := state.macAddr
 	ipAddr := state.ipAddr
 	sender := state.sender
 	state.mu.Unlock()
 
+	if pending {
+		writeClientJSON(w, http.StatusOK, map[string]any{"code": -1, "message": "请先登记设备编号", "assigned_id": assignedID, "hostname": hostname, "ip_address": ipAddr, "mac_address": macAddr, "number_pending": true, "checkin_status": 0})
+		return
+	}
 	// Fetch fresh config and check-in status from server on every request.
 	welcomeText, warningText, postCheckinMsg, postCheckoutMsg := fetchCheckinConfig(sender)
 	checkinStatus, studentName, studentNum, checkinTime, checkoutTime := fetchCheckinStatus(sender)
@@ -804,21 +816,12 @@ func connectAndServe(serverAddr string, storedID *int) error {
 	writeDone := make(chan struct{})
 	defer sender.Close()
 
-	// Register the send channel for HTTP handler access.
-	state.mu.Lock()
-	state.sender = sender
-	state.mu.Unlock()
-	defer func() {
-		state.mu.Lock()
-		state.sender = nil
-		state.mu.Unlock()
-	}()
-
 	go func() {
 		defer close(writeDone)
 		for msg := range sender.Chan() {
 			conn.SetWriteDeadline(time.Now().Add(10 * time.Second))
 			if _, err := conn.Write(msg); err != nil {
+				conn.Close()
 				return
 			}
 		}
@@ -830,33 +833,25 @@ func connectAndServe(serverAddr string, storedID *int) error {
 	// --- Registration ---
 	hostname, _ := os.Hostname()
 	sendJSON(sender, model.RegisterRequest{
-		Type: "register_request", AssignedID: storedID,
+		Type: "register_request", DesktopUI: true, AssignedID: storedID,
 		MacAddress: getMacAddress(), Hostname: hostname, IdentityKey: getIdentityKey(),
 	})
 
-	line, err := reader.ReadString('\n')
+	regResp, err := finishRegistration(conn, reader, sender)
 	if err != nil {
 		return fmt.Errorf("register_response: %w", err)
 	}
-	var regResp model.RegisterResponse
-	if err := json.Unmarshal([]byte(line), &regResp); err != nil {
-		return fmt.Errorf("unmarshal register_response: %w", err)
-	}
 	log.Printf("[client] assigned ID: %d, prefix: %s", regResp.AssignedID, regResp.HostnamePrefix)
-
-	writeStoredID(regResp.AssignedID)
-	renameHostname(regResp.AssignedID, regResp.HostnamePrefix)
-
-	newHostname := fmt.Sprintf("%s-%d", regResp.HostnamePrefix, regResp.AssignedID)
-
-	// Update state for HTTP handlers.
+	newHostname := applyNumber(regResp, false)
 	state.mu.Lock()
-	state.assignedID = regResp.AssignedID
-	state.hostname = newHostname
-	state.macAddr = getMacAddress()
-	state.ipAddr = getLocalIP()
+	state.sender = sender
+	show := regResp.ShowNumber || state.redisplayID == regResp.AssignedID
+	state.redisplayID = 0
 	state.mu.Unlock()
-
+	defer func() { state.mu.Lock(); state.sender = nil; state.mu.Unlock() }()
+	if show {
+		numbers.set(regResp.AssignedID, true)
+	}
 	sysInfo := collectSystemInfo(regResp.AssignedID, newHostname)
 	sendJSON(sender, sysInfo)
 	log.Println("[client] ready")
@@ -943,6 +938,37 @@ func connectAndServe(serverAddr string, storedID *int) error {
 		}
 
 		switch base.Type {
+		case "number_edited":
+			var result model.RegisterResponse
+			if json.Unmarshal([]byte(line), &result) != nil {
+				continue
+			}
+			if result.Error != "" {
+				numbers.open(regResp.AssignedID, true, result.Error)
+				continue
+			}
+			if result.AssignedID == regResp.AssignedID {
+				numbers.set(regResp.AssignedID, true)
+				continue
+			}
+			state.mu.Lock()
+			state.redisplayID = result.AssignedID
+			state.mu.Unlock()
+			return errNumberChanged
+		case "number_display", "notice":
+			var msg model.DesktopMessage
+			if json.Unmarshal([]byte(line), &msg) != nil {
+				continue
+			}
+			if msg.Type == "number_display" {
+				numbers.set(regResp.AssignedID, msg.Visible)
+			} else if msg.Text != "" {
+				select {
+				case notices <- msg.Text:
+				default:
+					log.Print("[notice] queue full")
+				}
+			}
 		case "execute":
 			var msg model.ExecuteMessage
 			if err := json.Unmarshal([]byte(line), &msg); err != nil {

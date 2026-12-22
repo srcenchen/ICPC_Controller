@@ -47,7 +47,7 @@ async function wake() {
 
 async function powerCommand(kind: "shutdown" | "reboot") {
   if (!needTargets()) return;
-  const command = kind === "shutdown" ? "shutdown -h now" : "reboot";
+  const command = kind === "shutdown" ? "systemctl poweroff -f" : "reboot";
   const target = isCloudAll.value ? targetText() : mode.value === "online" ? `全部在线设备（${onlineDevices.value.length} 台）` : `${picked.value.length} 台设备`;
   if (!(await confirmAction(`确定对 ${target} 执行${ACTIONS[kind]}？选手未保存的内容会丢失。`, { danger: true, confirmText: ACTIONS[kind] }))) return;
   if (isCloudAll.value) {
